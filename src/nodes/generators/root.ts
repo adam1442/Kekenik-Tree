@@ -5,7 +5,7 @@ import { emptySkeleton } from '@/contracts/skeleton';
 import { markSkeletonWindStatic } from '@/geometry/windAttributes';
 import { clamp, deg2rad } from '@/core/math';
 import { atSite, sampleVariance } from '@/graph/engine/seeds';
-import { emitStructureOutput as emitStructure, extractParentSkeleton, isGeneratorActive, MAX_BRANCHES_PER_NODE } from './common';
+import { emitStructureOutput as emitStructure, extractParentSkeleton, extractParentSkin, isGeneratorActive, MAX_BRANCHES_PER_NODE } from './common';
 import { generateChildPlacements, GOLDEN_ANGLE_RAD } from './distribution';
 import { createGenerationEnv } from './generationEnv';
 import {
@@ -24,7 +24,7 @@ import { StructureSkeletonBuilder } from './skeletonBuild';
 import { compileSpineConfig, growSpineIntoBuilder, newSpineNotes, reportSpineNotes } from './spine';
 import { EXTENSION_SLOT_BASE } from '@/generators/common/extend';
 import { checkExtensionDepth, isGroundBase, SPINE_ORIGIN_ATTR, spineOriginName } from '@/generators/split';
-import { createWeldLevel, readWeldConfig, weldChild } from './weldApply';
+import { createWeldLevel, readWeldConfig, reportWeldFailures, weldChild } from './weldApply';
 
 function evalParentCurve(params: NodeParams, id: string, u: number, fallback = 1): number {
   const c = params[id]?.curve;
@@ -122,7 +122,7 @@ export function evaluateRoot(ctx: NodeContext, inputs: NodeInputs, params: NodeP
   const notes = newSpineNotes();
   let written = 0;
   const env = createGenerationEnv(ctx, params, parent);
-  const weldLevel = createWeldLevel(readWeldConfig(params), parent, false);
+  const weldLevel = createWeldLevel(readWeldConfig(params), parent, false, extractParentSkin(inputs));
 
   const originAttr = parent.attributes.get(SPINE_ORIGIN_ATTR);
   const radialAttr = parent.attributes.get('radialSides');
@@ -272,5 +272,6 @@ export function evaluateRoot(ctx: NodeContext, inputs: NodeInputs, params: NodeP
   }
 
   reportSpineNotes(ctx.logger, notes);
+  reportWeldFailures(weldLevel, ctx.logger);
   return emitRootOutput(builder.build(), params, ctx.lod, 'bark', undefined, parent, ctx.seed, inputs);
 }

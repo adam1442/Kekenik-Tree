@@ -6,6 +6,7 @@ import { GraphEvaluator, snapshotGraph } from '@/graph/engine';
 import { getNodeDef, registerDiscoveredNodes } from '@/graph/registry';
 import { buildInspectorSections } from '@/ui/panels/properties/inspectorState';
 import { buildGraph, type NodeSpec } from './helpers/graphSpec';
+import { straightChild } from './helpers/weldChild';
 import {
   coneFromPolyline,
   coneSurface,
@@ -19,27 +20,6 @@ import {
   type ParentSurface,
   type WeldSettings,
 } from '@/generators/weld';
-
-/** Straight child leaving the parent axis (z axis) at `angleDeg` from the parent tangent, in the x-z plane. */
-function straightChild(angleDeg: number, radius: number, length = 2, count = 11, taper = 1): ChildPath {
-  const a = (angleDeg * Math.PI) / 180;
-  const t = [Math.sin(a), 0, Math.cos(a)];
-  const nrm = [0, 1, 0];
-  const pos = new Float32Array(count * 3);
-  const rad = new Float32Array(count);
-  const tan = new Float32Array(count * 3);
-  const nr = new Float32Array(count * 3);
-  const s = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
-    const d = (length * i) / (count - 1);
-    pos.set([t[0]! * d, 0, 1 + t[2]! * d], i * 3);
-    rad[i] = radius * (1 - (1 - taper) * (i / (count - 1)));
-    tan.set(t, i * 3);
-    nr.set(nrm, i * 3);
-    s[i] = d;
-  }
-  return { count, pos, rad, nrm: nr, tan, s };
-}
 
 const parentCone = (radius = 0.2, slope = 0): ParentSurface => coneSurface({ position: [0, 0, 1], tangent: [0, 0, 1], radius, slope });
 const SETTINGS: WeldSettings = { sides: 12, segments: 4, offset: 0.1, spread: 0.3, upper: 0.2, lower: 0.1 };
@@ -366,10 +346,10 @@ describe('Branch generator: welding', () => {
     expect(skeletonOf(r, 'br').attributes.get('weld')).toBeUndefined();
   });
 
-  it('exposes Skin > Welding with Enabled, Keep, Keep failed, Force ray casts, Offset and Spread', () => {
+  it('exposes Skin > Welding with Enabled, Keep, Keep failed, Force ray casts, Relax scale, Offset and Spread', () => {
     const def = getNodeDef('generator.branch')!;
     const welding = def.params.filter((p) => p.group === 'Skin' && (p.subgroup === 'Welding' || p.subgroup === 'Spread'));
-    expect(welding.map((p) => p.label)).toEqual(['Enabled', 'Keep', 'Keep failed', 'Force ray casts', 'Offset', 'Amount', 'Upper scale', 'Lower scale']);
+    expect(welding.map((p) => p.label)).toEqual(['Enabled', 'Keep', 'Keep failed', 'Force ray casts', 'Relax scale', 'Offset', 'Amount', 'Upper scale', 'Lower scale']);
     expect(welding.find((p) => p.id === 'weldKeep')!.kind).toBe('curve');
     expect(getNodeDef('generator.root')!.params.some((p) => p.id === 'weldEnabled')).toBe(true);
     expect(getNodeDef('generator.trunk')!.params.some((p) => p.id === 'weldEnabled')).toBe(false);

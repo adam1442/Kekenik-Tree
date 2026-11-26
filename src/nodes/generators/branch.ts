@@ -6,7 +6,7 @@ import { clamp, deg2rad } from '@/core/math';
 import { atSite, sampleVariance } from '@/graph/engine/seeds';
 import { alignedNormal, randomUpRoll, startAngleFromDegrees, unifiedStartRoll } from '@/generators/spine';
 import { InstanceScope, type InstanceHandle } from '@/instances/scope';
-import { emitStructureOutput, extractParentSkeleton, extractParentTable, isGeneratorActive, MAX_BRANCHES_PER_NODE } from './common';
+import { emitStructureOutput, extractParentSkeleton, extractParentSkin, extractParentTable, isGeneratorActive, MAX_BRANCHES_PER_NODE } from './common';
 import { createInstanceConfigResolver } from './instanceSupport';
 import { generateChildPlacements } from './distribution';
 import { createGenerationEnv, sampledSink } from './generationEnv';
@@ -41,7 +41,8 @@ import {
   SPLIT_SHAPE_ATTRS,
   SPLIT_SMOOTH_OUTER_ATTR,
 } from '@/generators/split';
-import { createWeldLevel, readWeldConfig, WELD_ATTR, WELD_SELF_ATTR, weldChild } from './weldApply';
+import { createWeldLevel, readWeldConfig, reportWeldFailures, WELD_ATTR, WELD_SELF_ATTR, weldChild } from './weldApply';
+import type { ParentSkin } from '@/generators/weld';
 import { createFusedParents, endRingSides } from './fusedParent';
 
 function evalParentCurve(params: NodeParams, id: string, u: number, fallback = 1): number {
@@ -59,6 +60,7 @@ function growOneLevel(
   maxTotalRemaining: number,
   scope: InstanceScope,
   cfgFor: (h: InstanceHandle) => CompiledSpineConfig,
+  skin: ParentSkin | undefined,
 ): Skeleton {
   if (parentSk.count === 0 || parentSk.branches.length === 0 || maxTotalRemaining <= 0) {
     return emptySkeleton();
@@ -72,7 +74,7 @@ function growOneLevel(
   const builder = new StructureSkeletonBuilder(Math.min(65536, Math.max(512, parentSk.branches.length * 32)));
   const notes = newSpineNotes();
   const env = createGenerationEnv(ctx, params, parentSk);
-  const weldLevel = createWeldLevel(readWeldConfig(params), parentSk, levelIndex > 0);
+  const weldLevel = createWeldLevel(readWeldConfig(params), parentSk, levelIndex > 0, skin);
   // A split is one logical spine: ordinary children use the parent's true tube only, the fused halves are open ends for Extend parent
   const fused = createFusedParents(parentSk);
   let written = 0;
@@ -218,6 +220,7 @@ function growOneLevel(
   }
 
   reportSpineNotes(ctx.logger, notes);
+  reportWeldFailures(weldLevel, ctx.logger);
   return builder.build();
 }
 
@@ -330,7 +333,7 @@ export function evaluateBranch(ctx: NodeContext, inputs: NodeInputs, params: Nod
   let remaining = MAX_BRANCHES_PER_NODE;
 
   for (let lvl = 0; lvl < subGenerations && remaining > 0; lvl++) {
-    const sk = growOneLevel(currentParent, cfg, params, ctx, lvl, maxGeneration, remaining, scope, cfgFor);
+    const sk = growOneLevel(currentParent, cfg, params, ctx, lvl, maxGeneration, remaining, scope, cfgFor, extractParentSkin(inputs));
     if (sk.branches.length === 0) break;
     levels.push(sk);
     remaining -= sk.branches.length;

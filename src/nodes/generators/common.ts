@@ -19,6 +19,7 @@ import { buildTubeMesh, SQUASH_ANGLE_ATTR, SQUASH_ATTR, type TubeOptions } from 
 import { branchVisibility, isSpineOnly, SUB_LEVEL_ATTR } from '@/generators/skin';
 import { attachSkeletonWind } from '@/geometry/windAttributes';
 import { readWeldConfig } from './weldApply';
+import { ParentSkin } from '@/generators/weld';
 import { MATERIAL_INHERITED } from '@/generators/uv';
 import { primaryMaterialRef, readUvMapping, uvMaterialOptions } from './uvConfig';
 import { fillTableBounds } from '@/instances/scope';
@@ -29,6 +30,12 @@ export const MAX_BRANCHES_PER_NODE = 250_000;
 export function extractParentSkeleton(inputs: NodeInputs): Skeleton {
   const v = inputs.parent?.[0];
   return v && v.kind === 'Structure' ? v.value.skeleton : emptySkeleton();
+}
+
+/** Final mesh (with its shared BVH) of the parent generator, or undefined when the parent has none. */
+export function extractParentSkin(inputs: NodeInputs | undefined): ParentSkin | undefined {
+  const v = inputs?.parent?.[0];
+  return v && v.kind === 'Structure' ? v.value.skin : undefined;
 }
 
 /** Instance table of the parent generator (Node mode), or null when the parent does not track instances. */
@@ -223,7 +230,7 @@ function weldMeshOptions(params: NodeParams): Pick<TubeOptions, 'weld'> {
       }
     : undefined;
   return {
-    weld: { offset: w.offset, spread: w.spreadAmount, upper: w.upperScale, lower: w.lowerScale, scalar: w.scalar, forceRays: w.forceRays, ...(blend ? { blend } : {}) },
+    weld: { offset: w.offset, spread: w.spreadAmount, upper: w.upperScale, lower: w.lowerScale, scalar: w.scalar, forceRays: w.forceRays, relax: w.relax, ...(blend ? { blend } : {}) },
   };
 }
 
@@ -257,17 +264,19 @@ export function emitStructureOutput(
   const ref = primaryMaterialRef(params);
   const chosen = ref === MATERIAL_INHERITED ? (parentMaterial ?? materialId) : ref || materialId;
   const resolvedMaterial = resolveMaterialRef(chosen, new Rng(seed).fork('material'), undefined, seasonT);
-  const mesh =
-    spineOnly || skeleton.count === 0
-      ? emptyMeshData()
-      : buildTubeMesh(skeleton, {
-          ...tubeOptionsFromParams(params, lod, parent ?? null, resolvedMaterial, seed, skeleton, parentMaterial ?? materialId),
-          ...skipOptions(skeleton, params, parent ?? null, hiddenBranches),
-        });
+  const parentSkin = extractParentSkin(inputs);
+  const hasMesh = !spineOnly && skeleton.count > 0;
+  const mesh = hasMesh
+    ? buildTubeMesh(skeleton, {
+        ...tubeOptionsFromParams(params, lod, parent ?? null, resolvedMaterial, seed, skeleton, parentMaterial ?? materialId),
+        ...skipOptions(skeleton, params, parent ?? null, hiddenBranches),
+        ...(parentSkin ? { parentSkin } : {}),
+      })
+    : emptyMeshData();
 
   const instances = instancesOverride ?? skeleton.branches.length;
   return {
-    children: { kind: 'Structure', value: { skeleton, materialId: resolvedMaterial, ...(table ? { instances: table } : {}) } } satisfies PortValue,
+    children: { kind: 'Structure', value: { skeleton, materialId: resolvedMaterial, ...(hasMesh ? { skin: new ParentSkin(mesh, skeleton) } : {}), ...(table ? { instances: table } : {}) } } satisfies PortValue,
     [OUTPUT_KEY.geometry]: { kind: 'Mesh', value: mesh },
     [OUTPUT_KEY.instances]: { kind: 'Scalar', value: instances },
     [OUTPUT_KEY.branchCount]: { kind: 'Scalar', value: skeleton.branches.length },

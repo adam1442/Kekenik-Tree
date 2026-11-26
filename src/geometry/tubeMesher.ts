@@ -6,7 +6,7 @@ import { cross, dot, hash01, len, mul, norm, orthogonalize, perpendicular, rotat
 import { MeshAccumulator, newVertex, type VertexAttrs } from './meshAccumulator';
 import { computeSkeletonWind, WIND_ATTRIBUTES, windPhase1OfTuple, type WindTuple } from './windAttributes';
 import { blendWeldWind, parentWindAt, windArraysOf } from './weldWind';
-import { ChildPathEvaluator, frameNormalFor, lightingNormal, lightingValue, parentSurfaceFor, solveWeld, squashSurface, weldBlendValue, weldRingCount, type ChildPath, type ParentSurface, type WeldMeshOptions, type WeldResult } from '@/generators/weld';
+import { ChildPathEvaluator, frameNormalFor, lightingNormal, lightingValue, parentSurfaceFor, solveWeld, squashSurface, weldBlendValue, weldRingCount, type ChildPath, type ParentSkin, type ParentSurface, type WeldMeshOptions, type WeldResult } from '@/generators/weld';
 import { bendPushFactor, leanNormal, seamWeight, squashRadius, SUB_LEVEL_ATTR } from '@/generators/skin';
 import { DEFAULT_UV_MAPPING, remapToRect, tubeU, WHOLE_MAP, type UvMapping, type UvRect } from '@/generators/uv';
 import { planBranchUv, writeUvAttributes, type UvMaterialOptions, type UvPlan } from './tubeUv';
@@ -96,6 +96,8 @@ export interface TubeOptions {
   displaceMaxSides?: number;
   /** Fuse branches whose skeleton `weld` attribute is 1 into their parent's surface (see `generators/weld`). */
   weld?: WeldMeshOptions;
+  /** Final mesh of the parent node: with Force ray casts the weld rings are put on it (see `StructureData.skin`). */
+  parentSkin?: ParentSkin;
   /** Skin > Radius > Roll in degrees: rotates the rings (section, squash, texture) around the spine. */
   roll?: number;
   /** Skin > Radius > Smooth 0..1: pushes the rings out on bends. */
@@ -411,11 +413,13 @@ function solveBranchWeld(
   const base: [number, number, number] = [sm.pos[0] as number, sm.pos[1] as number, sm.pos[2] as number];
   const hint = Math.min(pr.branch.count - 1, Math.max(0, b.parentPoint - start));
   const parentSides = pr.sk.attributes.get('radialSides')?.[start] ?? 0;
-  const raw = parentSurfaceFor(positions, radii, pr.branch.count, base, hint, parentSides, w.forceRays);
+  const skin = w.forceRays && pr.sk !== sk && o.parentSkin?.skeleton === pr.sk ? o.parentSkin.bvh() : null;
+  const raw = parentSurfaceFor(positions, radii, pr.branch.count, base, hint, parentSides, w.forceRays, skin);
   if (!raw) return null;
   const point = start + hint;
   const attachPos: V3 = [pr.sk.position[point * 3] as number, pr.sk.position[point * 3 + 1] as number, pr.sk.position[point * 3 + 2] as number];
-  const surface = squashedParentSurface(raw, pr.sk, point, base);
+  // A measured surface is the parent's final mesh: its squash is already in it.
+  const surface = raw.measured ? raw : squashedParentSurface(raw, pr.sk, point, base);
   const nrm = new Float32Array(sm.n * 3);
   for (let i = 0; i < sm.n; i++) {
     const f = frames[i] as V3;
@@ -432,6 +436,7 @@ function solveBranchWeld(
     spread: w.spread,
     upper: w.upper,
     lower: w.lower,
+    relax: w.relax,
     aspect: sqrtA,
     section: (a, s) => section.radius(a, s) * (sq ? squashRadius(a, sq.amount, sq.rotate) : 1),
   });

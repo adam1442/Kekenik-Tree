@@ -1,8 +1,9 @@
 import { evaluateCurve, type Curve } from '@/contracts/curve';
 import { getBool, getNumber, type NodeParams } from '@/contracts/params';
 import type { Skeleton } from '@/contracts/skeleton';
+import type { Logger } from '@/core/logger';
 import { isSpineOnly } from '@/generators/skin';
-import { parentSurfaceFor, solveWeld, weldHeightFraction, weldKept, weldRingCount, type ChildPath } from '@/generators/weld';
+import { parentSurfaceFor, solveWeld, weldHeightFraction, weldKept, weldRingCount, type ChildPath, type ParentSkin, type WeldFailure } from '@/generators/weld';
 import { squashedParentSurface } from '@/geometry/tubeMesher';
 import { computePolylineRMF, type PreparedParentBranch, type Vec3 } from './frames';
 import type { StructureSkeletonBuilder } from './skeletonBuild';
@@ -23,6 +24,8 @@ export interface WeldConfig {
   keep: Curve | undefined;
   keepFailed: boolean;
   forceRays: boolean;
+  /** Relax scale 0..1: smoothing of the weld rings above a ray cast skin. */
+  relax: number;
   /** Length of the weld part beyond the skin, in child radii. */
   offset: number;
   spreadAmount: number;
@@ -38,6 +41,7 @@ export function readWeldConfig(params: NodeParams): WeldConfig {
     keep: params.weldKeep?.curve ?? undefined,
     keepFailed: getBool(params, 'weldKeepFailed', false),
     forceRays: getBool(params, 'weldForceRays', false),
+    relax: Math.min(1, Math.max(0, getNumber(params, 'weldRelax', 0))),
     offset: Math.max(0, getNumber(params, 'weldOffset', 1.5)),
     spreadAmount: Math.max(0, getNumber(params, 'weldSpreadAmount', 0.3)),
     upperScale: Math.max(0, getNumber(params, 'weldSpreadUpper', 0.2)),
@@ -87,9 +91,25 @@ export interface WeldLevel {
   readonly parentIsSelf: boolean;
   readonly zMin: number;
   readonly zMax: number;
+  /** Final mesh of the parent node (ray casts measure it); absent for sub-levels and parents without a mesh. */
+  readonly skin: ParentSkin | undefined;
+  /** Outcome of the welds decided so far. */
+  readonly report: WeldReport;
 }
 
-export function createWeldLevel(cfg: WeldConfig, parent: Skeleton, parentIsSelf: boolean): WeldLevel | null {
+/** Welds attempted (the Keep curve let them through) and how the failed ones failed. */
+export interface WeldReport {
+  attempted: number;
+  failed: number;
+  /** Failures by cause. */
+  causes: Map<WeldFailure, number>;
+}
+
+/**
+ * Weld pass of one generator level. `skin` is the parent node's mesh (see `StructureData.skin`); it is used only when the
+ * parent is another node (a sub-level has no mesh yet) and was built from exactly `parent`.
+ */
+export function createWeldLevel(cfg: WeldConfig, parent: Skeleton, parentIsSelf: boolean, skin?: ParentSkin): WeldLevel | null {
   if (!cfg.enabled || parent.count === 0) return null;
   let zMin = Infinity;
   let zMax = -Infinity;
@@ -98,7 +118,17 @@ export function createWeldLevel(cfg: WeldConfig, parent: Skeleton, parentIsSelf:
     if (z < zMin) zMin = z;
     if (z > zMax) zMax = z;
   }
-  return { cfg, parent, parentIsSelf, zMin, zMax };
+  const usable = skin && !parentIsSelf && skin.skeleton === parent ? skin : undefined;
+  return { cfg, parent, parentIsSelf, zMin, zMax, skin: usable, report: { attempted: 0, failed: 0, causes: new Map() } };
+}
+
+/** Writes the failure count of a weld pass to the node messages (nothing when every weld worked). */
+export function reportWeldFailures(level: WeldLevel | null, logger: Logger): void {
+  if (!level || level.report.failed === 0) return;
+  const { attempted, failed, causes } = level.report;
+  const why = [...causes].map(([cause, n]) => `${n} ${cause}`).join(', ');
+  const fate = level.cfg.keepFailed ? 'kept without fusing' : 'removed';
+  logger.warn(`${failed} of ${attempted} welds failed (${why}); the branches were ${fate}.`);
 }
 
 export interface WeldChildInput {
@@ -126,13 +156,23 @@ export function weldChild(level: WeldLevel, builder: StructureSkeletonBuilder, i
   const prep = input.prep;
   const parentSides = level.parent.attributes.get('radialSides')?.[prep.branch.start] ?? 0;
   const base: [number, number, number] = [view.positions[0] as number, view.positions[1] as number, view.positions[2] as number];
-  const rawSurface = parentSurfaceFor(prep.positions, prep.radii, prep.branch.count, base, input.parentPoint - prep.branch.start, parentSides, cfg.forceRays);
-  const surface = rawSurface ? squashedParentSurface(rawSurface, level.parent, input.parentPoint, base) : null;
+  const skinBvh = cfg.forceRays ? (level.skin?.bvh() ?? null) : null;
+  const rawSurface = parentSurfaceFor(prep.positions, prep.radii, prep.branch.count, base, input.parentPoint - prep.branch.start, parentSides, cfg.forceRays, skinBvh);
+  // A measured surface is the parent's final mesh: its squash is already in it.
+  const surface = rawSurface ? (rawSurface.measured ? rawSurface : squashedParentSurface(rawSurface, level.parent, input.parentPoint, base)) : null;
   let ok = false;
+  let failure: WeldFailure = 'parent';
   if (surface) {
     const path = childPathFromPolyline(view.positions, view.radii, view.count);
     const st = weldSettingsFrom(cfg, ANALYSIS_SIDES, view.radii[0] as number);
-    ok = solveWeld(path, surface, { ...st, analyzeOnly: true }).ok;
+    const result = solveWeld(path, surface, { ...st, analyzeOnly: true });
+    ok = result.ok;
+    if (result.failure) failure = result.failure;
+  }
+  level.report.attempted += 1;
+  if (!ok) {
+    level.report.failed += 1;
+    level.report.causes.set(failure, (level.report.causes.get(failure) ?? 0) + 1);
   }
   if (ok || cfg.keepFailed) {
     builder.setBranchExtra(first, WELD_ATTR, ok ? WELD_STATE.welded : WELD_STATE.failedKept);

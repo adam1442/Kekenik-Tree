@@ -678,9 +678,15 @@ export function weldingParams(): ParamDef[] {
       visibleIf: on,
       tooltip: 'Keeps branches whose weld failed (they are drawn without fusing) instead of removing them. Useful to find the failures.',
     }),
-    w.bool('weldForceRays', 'Force ray casts', false, {
+    w.bool('weldForceRays', 'Force ray casts', true, {
       visibleIf: on,
-      tooltip: 'Casts rays against the real parent tube (curved and tapered along its whole spine) instead of the procedural cone at the attachment: better on strongly bent parents, but more welds fail.',
+      tooltip: 'Casts rays from the parent spine against the final mesh of the parent (bumps, bark displacement, buttress and irregularity included), so the base of the branch lies exactly on the visible skin. Falls back to the parent tube where the parent has no mesh. Off = procedural cone at the attachment.',
+    }),
+    w.float('weldRelax', 'Relax scale', 0.5, {
+      min: 0,
+      max: 1,
+      visibleIf: { all: [on, { param: 'weldForceRays', value: true }] },
+      tooltip: 'Smooths the rings above the base of a ray cast weld so a rough parent skin does not make them zig-zag (0 = every ring follows the skin crossings, 1 = fully smoothed). The base ring itself always stays on the skin.',
     }),
     w.float('weldOffset', 'Offset', 1.5, {
       min: 0,

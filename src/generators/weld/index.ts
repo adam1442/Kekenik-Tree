@@ -4,3 +4,6 @@ export * from './keep';
 export * from './attach';
 export * from './blend';
 export * from './squashSurface';
+export * from './polyline';
+export * from './bvhSurface';
+export * from './parentSkin';

@@ -37,6 +37,12 @@ The **Season** slider (0 – 1) is on the viewport toolbar (calendar button, pop
 - **Season forces.** Attach **Season Light** (leaves growing towards the arrow change sooner) or **Season Wind** (dropped leaves are swept along the arrow by *Distance*) to a Leaf node like any other force; select the force node to see its arrow in the viewport.
 - **Presets.** Oak, Maple and Birch (and the Realistic Oak / Birch) ship Spring / Summer / Autumn / Winter leaf and bark materials in two Material Sets; move the slider to see them.
 
+## Welding on a bumpy parent
+
+- **Branch / Root > Skin > Welding > Force ray casts** (on for new nodes): the base of every child is placed on the *visible* skin of its parent, including bark displacement, bumps and buttress, so there is no seam or floating ring. Turn it off to use the older cone-shaped surface (faster, but it ignores the parent's displacement).
+- **Relax scale** smooths the rings just above the base so a rough parent does not make the weld zig-zag; the base ring itself always stays on the skin.
+- A weld can fail (the child is wider than the parent, too short for its weld part, or ends on a cap). The node's messages list how many failed and why; *Keep failed* keeps those branches unfused instead of removing them.
+
 ## Vertex colours
 
 - **Tree > Vertex Color > Compute / Packing.** *Legacy* (default): vertex RGB = bark tint x ambient occlusion. *Kekenik*: R = random tint per branch, G = height along the plant (0 base .. 1 top), B = ambient occlusion (baked when the export bakes AO). Use the channels as masks in a shader (variation, age, AO).
