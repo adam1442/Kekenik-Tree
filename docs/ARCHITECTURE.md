@@ -274,6 +274,8 @@ Near/far follow the zoom (`clipPlanes`).
 validated by `sanitizeQuality`; presets Low/Medium/High/Ultra). `getQualityStatus()` exposes the active AA label. UI: dockable panel `viewport-quality`
 (`ui/panels/viewportQualityPanel.ts`, registered in `registerPanels.ts`, Window menu).
 
+**Shading model (K11).** `materials/foliageShading.ts` decides foliage shading (`KT_FOLIAGE`, sheen) from `MaterialDef.shadingModel` (`auto` | `standard` | `foliage`; absent = auto = cut-out or Subsurface amount). `twoSided` only selects `DoubleSide` (three flips back-face normals via `faceDirection`); the owner stays `FrontSide` and the Back-material twin `BackSide` when `backMaterialId` is set. The sheen colour is the material colour halfway to white. **Fin front face:** `generators/surfaceDetail/orientation.ts` flips the fin's normals for the aligned `along-spine` style (or by `finFlipNormals`) and `buildFinMesh` makes the winding and the tangent `w` follow them.
+
 **Alpha-tested foliage.**
 * `textures/alphaCoverage.ts` (pure): box mips + per-level alpha scale (histogram bisection) so the fraction above the cutoff equals level 0; colours alpha-weighted;
   the result is remapped so the cutoff lands on **0.5** (three.js shadow passes use a fixed 0.5 for alpha-to-coverage materials, so shadows match the main pass).

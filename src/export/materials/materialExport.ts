@@ -6,6 +6,7 @@ import type { ExportFile, ExportSettings, ImageFormat } from '../types';
 import type { GltfImage, GltfMaterial, GltfTextureRef } from '../writers/gltf';
 import type { ObjMaterial } from '../writers/simpleFormats';
 import { getPacker } from '../packing/presets';
+import { shadingModelOf } from '@/materials/foliageShading';
 import { encodeDds } from '../images/ddsWriter';
 import { runPacker } from '../packing/packer';
 import type { PackInputs, PackSource } from '../packing/types';
@@ -239,6 +240,7 @@ export async function exportMaterials(ids: readonly string[], ctx: MaterialExpor
         kekenik: {
           id: def.id,
           twoSided: def.twoSided,
+          shadingModel: shadingModelOf(def),
           backMaterial: def.backMaterialId ? { id: def.backMaterialId, spacing: def.backSpacing } : null,
           variations: { colors: def.variations, amount: def.variationAmount },
           season: def.season ?? null,

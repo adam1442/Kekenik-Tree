@@ -6,6 +6,7 @@ import { getMaterialLibrary, type MaterialLibrary } from './library';
 import { KtPhysicalMaterial, createKtUniforms, type KtUniforms } from './ktShader';
 import { getShadingSettings, onShadingSettingsChange } from './shadingSettings';
 import { createMaterialDef } from './shadingMath';
+import { sheenColorFor, usesFoliageShading } from './foliageShading';
 import { effectiveAlphaMode, getQuality, onQualityChange } from '@/viewport/quality/qualitySettings';
 
 interface State {
@@ -169,10 +170,11 @@ export class KtMaterialResolver implements MaterialResolver {
     const height = tex('height');
     m.bumpMap = height;
     m.bumpScale = height ? 2 * scalar('height', true, 1) : 0;
-    const foliage = cutout || def.twoSided || (def.slots.subsurfacePercent?.scalar ?? 0) > 0;
+    const foliage = usesFoliageShading(def, cutout, subAmount !== null);
     m.sheen = foliage ? shading.foliageSheen : 0;
     m.sheenRoughness = 0.45;
-    m.sheenColor = new Color().setRGB(0.85, 1, 0.7, SRGBColorSpace);
+    const sheen = sheenColorFor(def.slots.color?.color ?? [1, 1, 1, 1]);
+    m.sheenColor.setRGB(sheen[0], sheen[1], sheen[2], SRGBColorSpace);
     m.side = st.back ? BackSide : def.twoSided && !owner.backMaterialId ? DoubleSide : FrontSide;
 
     u.uKtGloss.value = scalar('gloss', gloss !== null, 0.3);
@@ -194,7 +196,7 @@ export class KtMaterialResolver implements MaterialResolver {
       KT_GLOSSMAP: gloss !== null,
       KT_SUBCOLORMAP: subColor !== null,
       KT_SUBAMOUNTMAP: subAmount !== null,
-      KT_SSS: u.uKtSubAmount.value > 0 || subAmount !== null,
+      KT_SSS: foliage && (u.uKtSubAmount.value > 0 || subAmount !== null),
       KT_BACK_OFFSET: st.back,
       KT_WIND_RAND: this.opts.windRand,
       KT_FOLIAGE: foliage,

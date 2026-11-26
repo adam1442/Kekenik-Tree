@@ -1761,8 +1761,9 @@ Thin flaps that stand off a trunk or branch: fungus shelves, moss and lichen fla
 
 | Section | Parameter | id | Range | Default | Var | Meaning |
 |---|---|---|---|---|---|---|
-| Orientation | Style | `finStyle` | Perpendicular / Along spine / Up | perpendicular |  | Direction in which the fin leaves the surface plane: Perpendicular = around the parent, Along spine = along the parent, Up = towards the sky (shelf fungus). |
+| Orientation | Style | `finStyle` | Perpendicular / Along spine / Up | perpendicular |  | Direction in which the fin leaves the surface plane: Perpendicular = around the parent, Along spine = along the parent (aligned: the front face looks down), Up = towards the sky (shelf fungus). |
 | Orientation | Start angle | `finStartAngle` | 0..180 ° | 60 | yes | Angle between the surface and the fin at its base: 0 lies flat on the bark, 90 stands straight out. |
+| Orientation | Flip normals | `finFlipNormals` | bool | false |  | Puts the front face on the other side. Along spine fins face down (away from the parent's growth direction) by default; the other styles face away from the parent surface. |
 | Orientation | Roll | `finRoll` | -180..180 ° | 0 | yes | Turns the fin around the surface normal at its attachment. |
 
 ### Tab: Deformation

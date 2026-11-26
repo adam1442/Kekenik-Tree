@@ -1,6 +1,6 @@
 import { clamp } from '@/core/math';
 import { parentSkin, type KnotFrame, type KnotNoiseSource } from '@/generators/knot';
-import { gridShape, shapeFrames, type PlanarShape } from '@/generators/surfaceDetail';
+import { gridShape, negateInPlace, shapeFrames, shouldFlipFront, windingFollowingNormals, type PlanarShape } from '@/generators/surfaceDetail';
 import { cross, dot, norm, rotate, type V3 } from '@/geometry/math3';
 
 export type FinStyle = 'perpendicular' | 'along-spine' | 'up';
@@ -17,6 +17,8 @@ export interface FinMeshInput {
   roll: number;
   /** Mirrors the flap (U flipped, fold / curl reversed). */
   flip: boolean;
+  /** Manual override: front face on the other side (inverts the automatic choice of the aligned style). */
+  flipNormals?: boolean;
   /** Fold of the two halves towards each other at the tip (radians). */
   fold: number;
   /** Bend of the length axis at the tip (radians, towards the flap's face). */
@@ -50,7 +52,10 @@ export interface FinMesh {
   baseSkin: Float32Array;
   /** Axis offset along the parent (metres from the attach point) of the base point of every vertex (for wind sampling). */
   baseAlong: Float32Array;
+  /** Triangles in the winding of the front face (counter-clockwise seen from the normals). */
   indices: Uint32Array;
+  /** Handedness of the tangent frame: -1 when the front face is on the side opposite to the (a, b) plane orientation. */
+  tangentW: 1 | -1;
   segmentsWidth: number;
   segmentsLength: number;
   /** Vertex at the middle of the base line and vertex at the middle of the free tip. */
@@ -66,6 +71,9 @@ const UP: V3 = [0, 0, 1];
  * leaves along `cos(start) * e + sin(start) * n` (e = in-plane direction of the style, n = surface normal), is curled along
  * its length, folded about its centre line and displaced by seeded noise. Fold, curl and noise grow with the distance from
  * the base so the base never leaves the skin.
+ * Front face: normals face away from the host surface; in the aligned `along-spine` style they face away from the parent's
+ * growth direction instead (the lower face is the front). `flipNormals` inverts either choice. The winding and the tangent
+ * handedness follow the final normals, so single-sided and back materials stay consistent.
  */
 export function buildFinMesh(inp: FinMeshInput): FinMesh {
   const W = Math.max(1, Math.round(inp.segmentsWidth));
@@ -151,8 +159,12 @@ export function buildFinMesh(inp: FinMeshInput): FinMesh {
     tAttr[k] = t;
   }
 
-  // Normals: triangle normals facing away from the host surface, then softened (puffiness / match surface).
+  // Normals: triangle normals facing away from the host surface (or the parent axis), then softened (puffiness / match surface).
   const { normals, tangents } = shapeFrames(shape, positions, hostNormals);
+  if (shouldFlipFront(normals, inp.frame.tangent as V3, inp.style === 'along-spine', inp.flipNormals === true)) {
+    negateInPlace(normals);
+    negateInPlace(hostNormals);
+  }
   const puff = clamp(inp.puffiness, 0, 1);
   const match = clamp(inp.matchSurface, 0, 1);
   for (let k = 0; k < count; k++) {
@@ -180,7 +192,8 @@ export function buildFinMesh(inp: FinMeshInput): FinMesh {
       tip = k;
     }
   }
-  return { vertexCount: count, positions, normals, tangents, uvs, plane, t: tAttr, baseSkin, baseAlong, indices: shape.indices, segmentsWidth: W, segmentsLength: L, mid, tip, shape };
+  const winding = windingFollowingNormals(shape.indices, positions, normals);
+  return { vertexCount: count, positions, normals, tangents, uvs, plane, t: tAttr, baseSkin, baseAlong, indices: winding.indices, tangentW: winding.reversed ? -1 : 1, segmentsWidth: W, segmentsLength: L, mid, tip, shape };
 }
 
 /** Width and length cells after Dynamic LOD (never below 1 x 2). */

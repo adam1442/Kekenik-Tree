@@ -280,6 +280,101 @@ describe('Fin', () => {
     expect(a.uvs[0]).toBeCloseTo(1 - (b.uvs[0] as number), 6);
   });
 
+  describe('front face (normals, winding, handedness)', () => {
+    const AXIS = frame.tangent;
+    const alongAxis = (m: ReturnType<typeof buildFinMesh>, i: number): number => (m.normals[i * 3] as number) * AXIS[0] + (m.normals[i * 3 + 1] as number) * AXIS[1] + (m.normals[i * 3 + 2] as number) * AXIS[2];
+    const meanAlong = (m: ReturnType<typeof buildFinMesh>): number => Array.from({ length: m.vertexCount }, (_, i) => alongAxis(m, i)).reduce((a, b) => a + b, 0) / m.vertexCount;
+    /** Smallest dot of a triangle's geometric normal with the mean of its vertex normals (> 0 = winding agrees). */
+    const windingAgreement = (m: ReturnType<typeof buildFinMesh>): number => {
+      let worst = Infinity;
+      for (let t = 0; t < m.indices.length; t += 3) {
+        const [i, j, k] = [m.indices[t], m.indices[t + 1], m.indices[t + 2]] as [number, number, number];
+        const p = (v: number, c: number): number => m.positions[v * 3 + c] as number;
+        const e1 = [0, 1, 2].map((c) => p(j, c) - p(i, c)) as [number, number, number];
+        const e2 = [0, 1, 2].map((c) => p(k, c) - p(i, c)) as [number, number, number];
+        const g = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+        const len = Math.hypot(g[0] as number, g[1] as number, g[2] as number);
+        if (len < 1e-12) continue;
+        let d = 0;
+        for (let c = 0; c < 3; c++) d += ((g[c] as number) / len) * ((m.normals[i * 3 + c] as number) + (m.normals[j * 3 + c] as number) + (m.normals[k * 3 + c] as number)) / 3;
+        worst = Math.min(worst, d);
+      }
+      return worst;
+    };
+    /** cross(normal, tangent) * w must follow the V direction (here the length of the fin, one grid row up). */
+    const bitangentAlongV = (m: ReturnType<typeof buildFinMesh>): number => {
+      let worst = Infinity;
+      const row = m.segmentsWidth + 1;
+      for (let k = 0; k < row * m.segmentsLength; k++) {
+        const n = [0, 1, 2].map((c) => m.normals[k * 3 + c] as number);
+        const t = [0, 1, 2].map((c) => m.tangents[k * 3 + c] as number);
+        const bt = [(n[1] as number) * (t[2] as number) - (n[2] as number) * (t[1] as number), (n[2] as number) * (t[0] as number) - (n[0] as number) * (t[2] as number), (n[0] as number) * (t[1] as number) - (n[1] as number) * (t[0] as number)].map((x) => x * m.tangentW);
+        const dv = [0, 1, 2].map((c) => (m.positions[(k + row) * 3 + c] as number) - (m.positions[k * 3 + c] as number));
+        const len = Math.hypot(...dv);
+        worst = Math.min(worst, bt.reduce((a, x, c) => a + (x * (dv[c] as number)) / len, 0));
+      }
+      return worst;
+    };
+
+    it.each([0.3, 1.0, 1.4])('aligned (along spine, start angle %f): every normal faces down along the parent axis', (startAngle) => {
+      const m = buildFinMesh(finInput({ style: 'along-spine', startAngle, puffiness: 0.3, matchSurface: 0.5 }));
+      for (let i = 0; i < m.vertexCount; i++) expect(alongAxis(m, i)).toBeLessThanOrEqual(1e-6);
+      if (startAngle > 1) expect(meanAlong(m)).toBeLessThan(-0.3);
+    });
+
+    it('aligned: winding, normals and tangent handedness agree; Flip normals gives the upper face', () => {
+      const down = buildFinMesh(finInput({ style: 'along-spine' }));
+      expect(windingAgreement(down)).toBeGreaterThan(0.5);
+      expect(bitangentAlongV(down)).toBeGreaterThan(0.5);
+      const up = buildFinMesh(finInput({ style: 'along-spine', flipNormals: true }));
+      expect(meanAlong(up)).toBeGreaterThan(0.3);
+      expect(windingAgreement(up)).toBeGreaterThan(0.5);
+      expect(bitangentAlongV(up)).toBeGreaterThan(0.5);
+      expect(up.tangentW).toBe(-down.tangentW);
+      for (let i = 0; i < down.vertexCount * 3; i++) expect(up.positions[i]).toBe(down.positions[i]);
+    });
+
+    it('winding follows the normals for every style, also when folded and curled', () => {
+      for (const style of ['perpendicular', 'along-spine', 'up'] as const) {
+        for (const flipNormals of [false, true]) {
+          const m = buildFinMesh(finInput({ style, flipNormals, fold: 0.5, curl: 0.6 }));
+          expect(windingAgreement(m)).toBeGreaterThan(0);
+          expect(bitangentAlongV(m)).toBeGreaterThan(0);
+        }
+      }
+    });
+
+    it('other styles keep their geometry, normals, tangents and UVs', () => {
+      const sum = (a: Float32Array): number => Number(a.reduce((s, v, i) => s + v * Math.sin(i * 0.37 + 1), 0).toFixed(5));
+      const read = (over: Partial<Parameters<typeof buildFinMesh>[0]>): number[] => {
+        const m = buildFinMesh(finInput({ puffiness: 0.3, matchSurface: 0.5, segmentsWidth: 4, ...over }));
+        return [sum(m.positions), sum(m.normals), sum(m.tangents), sum(m.uvs)];
+      };
+      // Values of the generator before the front-face rule existed.
+      expect(read({})).toEqual([1.93885, -1.46892, 1.30343, 0.63067]);
+      expect(read({ style: 'up' })).toEqual([2.30914, -1.19719, -2.99335, 0.63067]);
+      expect(read({ fold: 0.8, curl: 1.0, flip: true })).toEqual([1.89379, 0.63677, -3.6994, 2.47921]);
+      const m = buildFinMesh(finInput({}));
+      for (let i = 0; i < m.vertexCount; i++) expect((m.normals[i * 3] as number) * (m.baseSkin[i * 3] as number) + (m.normals[i * 3 + 1] as number) * (m.baseSkin[i * 3 + 1] as number)).toBeGreaterThan(0);
+    });
+
+    it('node: Along spine faces down, Flip normals faces up', () => {
+      const axial = (over: Record<string, unknown>): number => {
+        const mesh = meshOf(evaluateFin(ctx(), inputs(plainTrunk()), paramsOf('generator.fin', { number: 4, finFlip: 'none', finPuffiness: 0, finMatchSurface: 0, finStyle: 'along-spine', ...over })));
+        let worst = -Infinity;
+        let mean = 0;
+        const n = mesh.positions.length / 3;
+        for (let i = 0; i < n; i++) {
+          worst = Math.max(worst, mesh.normals[i * 3 + 2] as number);
+          mean += (mesh.normals[i * 3 + 2] as number) / n;
+        }
+        return over.finFlipNormals === true ? mean : worst;
+      };
+      expect(axial({})).toBeLessThanOrEqual(1e-5);
+      expect(axial({ finFlipNormals: true })).toBeGreaterThan(0.2);
+    });
+  });
+
   it('node: determinism, wind keeps the parent value at the base and grows towards the tip', () => {
     const sk = plainTrunk();
     for (const [id, f] of [['wind0', 0.3], ['wind1', 0.5], ['wind2', 0.2], ['windPhase', 0.4], ['windPhase1', 0.4]] as const) sk.attributes.set(id, new Float32Array(sk.count).fill(f));

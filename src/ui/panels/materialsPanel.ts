@@ -2,6 +2,7 @@ import { getApp } from '@/app/context';
 import type { MaterialDef, MaterialSlotValue, TextureSlot } from '@/contracts/material';
 import type { RGBA } from '@/contracts/params';
 import { cloneCurve, flatCurve } from '@/core/curve';
+import { SHADING_OPTIONS, shadingFromLabel, shadingLabel, shadingModelOf } from '@/materials/foliageShading';
 import { defaultPreviewView, getPreviewRenderer, type PreviewView } from '@/materials/preview';
 import { MAX_RES_OPTIONS, SLOT_INFO, maxResToLabel, maxResToValue, slotInfo } from '@/materials/shadingMath';
 import { getTextureManager } from '@/textures/textureManager';
@@ -242,7 +243,12 @@ function settingsTab(ctx: AssetPanelContext<MaterialDef>, mat: MaterialDef, rebu
   const left = h(
     'div',
     'kt-mat-col',
-    card('Main', row('Two-sided', checkbox(mat.twoSided, (v) => ctx.edit('Two-sided', (m) => (m.twoSided = v)))), row('Season', seasonHost)),
+    card(
+      'Main',
+      row('Two-sided', checkbox(mat.twoSided, (v) => ctx.edit('Two-sided', (m) => (m.twoSided = v)))),
+      row('Shading', createSelect({ options: SHADING_OPTIONS, value: shadingLabel(shadingModelOf(mat)), width: 92, className: 'kt-sel-sm', onChange: (v) => ctx.edit('Shading model', (m) => (m.shadingModel = shadingFromLabel(v))) })),
+      row('Season', seasonHost),
+    ),
     card('Variations', swatches, row('Amount', amount.el)),
     card(
       'Back',

@@ -57,7 +57,7 @@ Several files (textures, atlases, metadata, impostor) are always bundled into `<
   `EXT_texture_webp` (also in `extensionsRequired`). Not implemented: `KHR_mesh_quantization`, KTX2 / Basis (convert the PNGs with `toktx` if needed).
 * **`material.extras.kekenik`:**
   ```json
-  { "id": "leaf", "twoSided": true, "backMaterial": {"id": "...", "spacing": 0.001} | null,
+  { "id": "leaf", "twoSided": true, "shadingModel": "auto" | "standard" | "foliage", "backMaterial": {"id": "...", "spacing": 0.001} | null,
     "variations": { "colors": [[r,g,b,a] x3], "amount": 0.5 }, "season": <Curve> | null,
     "atlas": { "scale": 1, "handling": "default", "name": "" }, "maxResolution": 1024 | null, "userData": "",
     "slots": { "custom": {"scalar": 0.4, "image": 3}, "custom2": {}, "specular": {}, "subsurface": {},

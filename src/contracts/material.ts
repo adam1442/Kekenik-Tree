@@ -35,12 +35,21 @@ export interface CutoutMeshRef {
   id: string;
 }
 
+/**
+ * Lighting model of a material: `foliage` adds sheen, wrapped diffuse and back-light, `standard` never does, `auto` picks
+ * foliage for cut-outs and materials with a Subsurface amount (what projects saved before this field did).
+ */
+export type ShadingModel = 'auto' | 'standard' | 'foliage';
+
 export interface MaterialDef {
   id: string;
   name: string;
   /** Cutout meshes owned by this material, in order: index 0 is the \"Primary\" mesh. Empty = unit-square placeholder. */
   meshes: CutoutMeshRef[];
+  /** Draws both faces (flips the normal on back faces). Does not change the shading model. */
   twoSided: boolean;
+  /** Absent in old projects = `auto`. */
+  shadingModel?: ShadingModel;
   /** Season response curve. */
   season?: Curve | null;
   /** Three tint variations + blend amount. */

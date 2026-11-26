@@ -116,6 +116,8 @@ export interface PieceMesh {
   tangents: Float32Array;
   uvs: Float32Array;
   plane: Float32Array;
+  /** Handedness of the tangent frame (bitangent = cross(normal, tangent) * w); default 1. */
+  tangentW?: number;
 }
 
 /**
@@ -134,7 +136,7 @@ export function emitPiece(acc: MeshAccumulator, vx: VertexAttrs, mesh: PieceMesh
     vx.tx = mesh.tangents[i * 3] as number;
     vx.ty = mesh.tangents[i * 3 + 1] as number;
     vx.tz = mesh.tangents[i * 3 + 2] as number;
-    vx.tw = 1;
+    vx.tw = mesh.tangentW ?? 1;
     vx.u = mesh.uvs[i * 2] as number;
     vx.v = mesh.uvs[i * 2 + 1] as number;
     vx.u1 = (cell.x + (mesh.plane[i * 2] as number)) / cell.count;
