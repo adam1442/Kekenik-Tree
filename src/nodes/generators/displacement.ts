@@ -300,6 +300,7 @@ export function barkSubdivision(bark: BarkSpec, sk: Skeleton | null, minSides: n
     displaceSideSpacing: base.around * k,
     displaceMaxSides: BARK_MAX_SIDES,
     displaceMaxRings: BARK_MAX_RINGS,
+    displaceMaxVertices: bark.maxVertices,
   };
 }
 

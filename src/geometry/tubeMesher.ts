@@ -1,4 +1,5 @@
 import type { MeshData } from '@/contracts/mesh';
+import { catmullRom } from '@/core/math';
 import type { Branch, Skeleton } from '@/contracts/skeleton';
 import type { DisplaceDirection, TubeDisplacer } from './displaceMesh';
 import { createSectionEvaluator, ROUND_SECTION, type SectionShape } from './crossSection';
@@ -10,7 +11,7 @@ import { ChildPathEvaluator, frameNormalFor, lightingNormal, lightingValue, pare
 import { bendPushFactor, leanNormal, seamWeight, squashRadius, SUB_LEVEL_ATTR } from '@/generators/skin';
 import { DEFAULT_UV_MAPPING, remapToRect, tubeU, WHOLE_MAP, type UvMapping, type UvRect } from '@/generators/uv';
 import { planBranchUv, writeUvAttributes, type UvMaterialOptions, type UvPlan } from './tubeUv';
-import { EXTENSION_ATTR, EXTENSION_DISPLACE_ATTR, EXTENSION_GROUP_VALUE, EXTENSION_SMOOTH_ATTR, crotchSeamAmount, crotchSeamWeight, effectiveSplitSides, extensionBlendValue, sharedEndNormal, splitHalfMapping } from '@/generators/split';
+import { EXTENSION_ATTR, EXTENSION_DISPLACE_ATTR, EXTENSION_GROUP_VALUE, EXTENSION_SMOOTH_ATTR, crotchSeamAmount, crotchSeamWeight, effectiveSplitSides, extensionBlendValue, planSplitRings, sharedEndNormal, splitHalfMapping } from '@/generators/split';
 import { ringStartAngle, snapRingShifted, snapRingToPolygon } from './ringSnap';
 import { createButtressProfile, type ButtressSpec } from './buttress';
 import { alignCrotchPhase, blendCrotchWind, buildSplitCrotch, crotchBlend, crotchRing0Normal, emitCrotch, emitCrotchCaps, findSplitLobes, lobeContinuation, lobeEndRing, lobeEndVertexIds, lobeEndWind, publishLobeContinuation, publishLobeEndRings, publishLobeEndVertices, transitionStart, type CrotchBuild, type CrotchCaps, type CrotchDisplaceFn, type CrotchEmit } from './splitCrotch';
@@ -94,6 +95,8 @@ export interface TubeOptions {
   /** Bark: vertex spacing around a branch (metres) and side cap used by the generators to size the rings; the mesher itself does not read them. */
   displaceSideSpacing?: number;
   displaceMaxSides?: number;
+  /** Per-branch vertex cap (Bark: Max vertices). A split shares it between the tube and the crotch (K05). */
+  displaceMaxVertices?: number;
   /** Fuse branches whose skeleton `weld` attribute is 1 into their parent's surface (see `generators/weld`). */
   weld?: WeldMeshOptions;
   /** Final mesh of the parent node: with Force ray casts the weld rings are put on it (see `StructureData.skin`). */
@@ -153,9 +156,6 @@ interface Samples {
   first: number;
 }
 
-const catmull = (p0: number, p1: number, p2: number, p3: number, f: number): number =>
-  0.5 * (2 * p1 + (-p0 + p2) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (-p0 + 3 * p1 - 3 * p2 + p3) * f * f * f);
-
 /** Replaces the last point of a truncated branch (a splitting parent ends where the shared transition starts). */
 interface TailPoint {
   pos: V3;
@@ -193,9 +193,9 @@ function sampleBranch(sk: Skeleton, b: Branch, o: TubeOptions, junction: boolean
       while (i < n - 2 && (cum[i + 1] as number) < L) i++;
       const span = (cum[i + 1] as number) - (cum[i] as number);
       const f = span > 1e-12 ? Math.min(1, Math.max(0, (L - (cum[i] as number)) / span)) : 0;
-      px.push(catmull(P(i - 1, 0), P(i, 0), P(i + 1, 0), P(i + 2, 0), f));
-      py.push(catmull(P(i - 1, 1), P(i, 1), P(i + 1, 1), P(i + 2, 1), f));
-      pz.push(catmull(P(i - 1, 2), P(i, 2), P(i + 1, 2), P(i + 2, 2), f));
+      px.push(catmullRom(P(i - 1, 0), P(i, 0), P(i + 1, 0), P(i + 2, 0), f));
+      py.push(catmullRom(P(i - 1, 1), P(i, 1), P(i + 1, 1), P(i + 2, 1), f));
+      pz.push(catmullRom(P(i - 1, 2), P(i, 2), P(i + 1, 2), P(i + 2, 2), f));
       rr.push(R(i) + (R(i + 1) - R(i)) * f);
       sf.push(i + f);
     }
@@ -628,6 +628,23 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
     }
     // A splitting parent needs an even radial count (two arcs of N / 2 + 1 vertices); below 6 the lobe rings would be digons.
     if (tail) sides = effectiveSplitSides(sides);
+    // K05: a displaced split subdivides its crotch with the plain tube's spacing rule and shares the vertex cap with the tube.
+    let branchOpts = opts;
+    let crotchRings = 0;
+    if (tail && lobePair && (opts.displace || opts.displaceField) && (opts.maxSegmentLength ?? 0) > 0) {
+      const lobeLength = (l: Branch): number => pathLength(sk, l.start, l.start + l.count - 1);
+      const ringPlan = planSplitRings({
+        tubeLength: pathLength(sk, b.start, b.start + b.count - 1),
+        crotchLength: Math.max(lobeLength(lobePair[0]), lobeLength(lobePair[1])),
+        spacing: opts.maxSegmentLength as number,
+        sides,
+        maxRings: opts.displaceMaxRings ?? 600,
+        maxVertices: opts.displaceMaxVertices ?? Infinity,
+        plannedRings: lobePair[0].count,
+      });
+      crotchRings = ringPlan.crotchRings;
+      if (ringPlan.budgeted) branchOpts = { ...opts, displaceMaxRings: ringPlan.tubeRings - 1 };
+    }
     const V = sides + 1;
     // Extensions (and the sides of a split) continue their parent's end: no buried ring, no collar, no base cap.
     const attached = b.parentPoint >= 0;
@@ -644,7 +661,7 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
     let attach: ParentAttach | null = null;
     let weldWind: { wind: Float32Array; pivot: V3 } | null = null;
     if (junction && opts.weld && (sk.attributes.get(WELD_ATTR)?.[b.start] ?? 0) === 1) {
-      const plain = sampleBranch(sk, b, opts, false, 0, tail);
+      const plain = sampleBranch(sk, b, branchOpts, false, 0, tail);
       if (plain.n >= 2) {
         const plainFrames = buildNormals(sk, b, plain, opts);
         const solved = solveBranchWeld(sk, b, plain, plainFrames, sides, opts, section, sqrtA, wind);
@@ -660,7 +677,7 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
       }
     }
     if (!sm) {
-      sm = sampleBranch(sk, b, opts, junction, collarAmount, tail);
+      sm = sampleBranch(sk, b, branchOpts, junction, collarAmount, tail);
       if (sm.n >= 2) frames = buildNormals(sk, b, sm, opts);
     }
     if (sm.n < 2) continue;
@@ -983,6 +1000,7 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
           return [gp[o] as number, gp[o + 1] as number, gp[o + 2] as number];
         },
         crotchDisplace,
+        crotchRings,
       );
       if (opts.displaceField || opts.displace) {
         const arcEnd = crotch.arc[crotch.mesh.rings - 1] as number;
@@ -1266,7 +1284,7 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
         wind: (ring, lobe) => {
           const pr = lastRing[0] as VertexAttrs;
           const lb = (lobePair as [Branch, Branch])[lobe];
-          const at = lb.start + Math.min(lb.count - 1, ring);
+          const at = lb.start + Math.min(lb.count - 1, Math.round((ring * (lb.count - 1)) / Math.max(1, cb.mesh.rings - 1)));
           const half: WindTuple = [0, 1, 2, 3, 4].map((c) => ((wind[c] as Float32Array)[at] as number)) as WindTuple;
           return blendCrotchWind([pr.w0, pr.w1, pr.w2, pr.w3, pr.w4], half, ring, cb.mesh.rings);
         },

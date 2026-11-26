@@ -19,3 +19,7 @@ export const smoothstep = (a: number, b: number, v: number): number => {
   return t * t * (3 - 2 * t);
 };
 export const deg2rad = (d: number): number => (d * Math.PI) / 180;
+
+/** Uniform Catmull-Rom spline value between `p1` and `p2` at fraction `f` (`p0` / `p3` are the neighbours). */
+export const catmullRom = (p0: number, p1: number, p2: number, p3: number, f: number): number =>
+  0.5 * (2 * p1 + (-p0 + p2) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (-p0 + 3 * p1 - 3 * p2 + p3) * f * f * f);

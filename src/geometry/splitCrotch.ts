@@ -14,6 +14,7 @@ import {
   type SplitShape,
   SplitFlag,
   buildCrotchMesh,
+  resampleLobePath,
   crotchSeamWeight,
   crotchVertexIndex,
   type CrotchMesh,
@@ -191,10 +192,14 @@ export function buildSplitCrotch(
   parentRadius: number,
   lastRing: (parentVertex: number) => V3,
   displace?: CrotchDisplaceFn,
+  rings = 0,
 ): CrotchBuild {
   const [l1, l2] = lobes;
-  const c1 = sk.position.subarray(l1.start * 3, (l1.start + l1.count) * 3);
-  const c2 = sk.position.subarray(l2.start * 3, (l2.start + l2.count) * 3);
+  // K05: a displaced split asks for more rings than the planner made; the lobe paths are resampled (ends exact).
+  const dense = rings > l1.count;
+  const c1 = dense ? resampleLobePath(sk.position, l1.start * 3, l1.count, rings) : sk.position.subarray(l1.start * 3, (l1.start + l1.count) * 3);
+  const c2 = dense ? resampleLobePath(sk.position, l2.start * 3, l2.count, rings) : sk.position.subarray(l2.start * 3, (l2.start + l2.count) * 3);
+  const ringCount = dense ? Math.round(rings) : l1.count;
   const tangentAt = (b: Branch, from: number, to: number): V3 =>
     norm(
       [
@@ -217,8 +222,8 @@ export function buildSplitCrotch(
   };
   const shape: SplitShape = { ...NEUTRAL_SPLIT_SHAPE };
   for (const { key, attr: name } of SPLIT_SHAPE_ATTRS) shape[key] = attr(name, l1, NEUTRAL_SPLIT_SHAPE[key]);
-  const arc = new Float64Array(l1.count);
-  for (let k = 1; k < l1.count; k++) {
+  const arc = new Float64Array(ringCount);
+  for (let k = 1; k < ringCount; k++) {
     const mid = (c: ArrayLike<number>, i: number, a: number): number => (c[i * 3 + a] as number);
     let d = 0;
     for (let a = 0; a < 3; a++) {
@@ -231,7 +236,7 @@ export function buildSplitCrotch(
   const mesh = buildCrotchMesh({
     shape,
     sides,
-    rings: l1.count,
+    rings: ringCount,
     centre1: c1,
     centre2: c2,
     radius0: parentRadius,
