@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { SceneEntry, SceneModel } from '@/contracts/engine';
+import { NO_TIMING, type SceneEntry, type SceneModel } from '@/contracts/engine';
 import type { MaterialDef } from '@/contracts/material';
 import { CancellationSource } from '@/contracts/nodes';
 import { meshVertexCount, type MeshData } from '@/contracts/mesh';
@@ -57,7 +57,7 @@ const encoder: MaterialExportContext['encode'] = async (img) => ({ data: encodeP
 
 function env(scene: SceneModel, defs: MaterialDef[], images: Record<string, RGBAImage> = {}): ExportEnv {
   return {
-    source: { seed: 3, evaluateAt: async (lod) => ({ run: 1, lod, preview: false, totalMs: 0, evaluated: 0, cached: 0, skipped: 0, errors: 0, diagnostics: new Map(), edgeLabels: new Map(), scene }) },
+    source: { seed: 3, evaluateAt: async (lod) => ({ run: 1, lod, preview: false, totalMs: 0, evaluated: 0, cached: 0, skipped: 0, errors: 0, diagnostics: new Map(), edgeLabels: new Map(), scene, timing: NO_TIMING }) },
     levels: defaultLodLevels(),
     materials: { material: (id) => defs.find((d) => d.id === id || d.name === id), loadImage: async (a) => images[a] ?? null, encode: encoder, alphaThreshold: 0.5 },
     nodeName: (id) => id,

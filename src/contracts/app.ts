@@ -54,6 +54,8 @@ export interface FrameStats {
   vertices: number;
   fps: number;
   generationMs: number;
+  /** Per-phase breakdown of the last evaluation (status bar tooltip), see `app/runStats.ts`. */
+  runDetail: string;
   drawMs: number;
   cameraDistance: number;
 }

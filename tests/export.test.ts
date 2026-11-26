@@ -1,3 +1,4 @@
+import { NO_TIMING } from '@/contracts/engine';
 import { unzipSync, unzlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import type { MaterialDef } from '@/contracts/material';
@@ -34,7 +35,7 @@ const leafDef = (): MaterialDef => {
 function fakeEnv(defs: MaterialDef[] = [createMaterialDef('bark', 'Bark'), leafDef()], images: Record<string, RGBAImage> = {}): ExportEnv {
   const scene = testScene();
   return {
-    source: { seed: 7, evaluateAt: async (lod) => ({ run: 1, lod, preview: false, totalMs: 0, evaluated: 0, cached: 0, skipped: 0, errors: 0, diagnostics: new Map(), edgeLabels: new Map(), scene }) },
+    source: { seed: 7, evaluateAt: async (lod) => ({ run: 1, lod, preview: false, totalMs: 0, evaluated: 0, cached: 0, skipped: 0, errors: 0, diagnostics: new Map(), edgeLabels: new Map(), scene, timing: NO_TIMING }) },
     levels: defaultLodLevels(),
     materials: fakeContext(defs, images),
     nodeName: (id) => (id === 'trunk' ? 'Trunk' : 'Leaves'),

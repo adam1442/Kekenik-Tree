@@ -18,7 +18,7 @@ import {
 } from '@/generators/collision';
 import { PORT } from '@/graph/ports';
 import type { NodeResult } from './assemble';
-import { hashString } from './hash';
+import { Hasher, hashString } from './hash';
 import { now } from './scheduler';
 import type { CancellationToken } from '@/contracts/nodes';
 import type { GraphSnapshot } from './snapshot';
@@ -32,6 +32,19 @@ export interface CollisionPassResult {
   patched: Map<string, NodeResult>;
   stats: SceneCollisionStats;
 }
+
+/**
+ * What the pass remembers between runs. `pass` holds the last whole-pass result (same inputs -> nothing to solve);
+ * `patched` keeps the leaf results of the last pass under their content revision, so a leaf whose outcome did not
+ * change keeps the very same mesh object and revision after an unrelated edit (the viewport then leaves it alone).
+ */
+export interface CollisionMemo {
+  pass: Map<string, CollisionPassResult>;
+  patched: Map<string, NodeResult>;
+}
+
+/** An empty memo. */
+export const createCollisionMemo = (): CollisionMemo => ({ pass: new Map(), patched: new Map() });
 
 export interface CollisionPassOptions {
   lod: number;
@@ -76,6 +89,15 @@ function capsulesOf(res: NodeResult, salt: number): Capsule[] {
   return out;
 }
 
+/** Content hash of the outcome slice (state, scale, offset) that belongs to one leaf node. */
+function outcomeKey(state: Uint8Array, scale: Float32Array, offset: Float32Array, src: LeafSource): string {
+  const h = new Hasher();
+  h.typed(state.subarray(src.first, src.first + src.count));
+  h.typed(scale.subarray(src.first, src.first + src.count));
+  h.typed(offset.subarray(src.first * 3, (src.first + src.count) * 3));
+  return h.hex();
+}
+
 const keyOf = (s: CollisionSettings): string => `${s.level}|${s.spherical ? 1 : 0}|${s.plane ? 1 : 0}`;
 
 /**
@@ -89,7 +111,7 @@ export async function runCollisionPass(
   results: ReadonlyMap<string, NodeResult>,
   lookup: (type: string) => NodeDef | undefined,
   opts: CollisionPassOptions,
-  memo?: Map<string, CollisionPassResult>,
+  memo?: CollisionMemo,
 ): Promise<CollisionPassResult | null> {
   const tree = snap.nodes.find((n) => n.type === 'output.tree' && n.enabled);
   if (!tree) return null;
@@ -123,7 +145,7 @@ export async function runCollisionPass(
   }
   if (colliders.length === 0) return null;
   const passKey = hashString(['lc1', keyOf(leafSettings), keyOf(planeSettings), opts.lod, keys.join(',')].join('|'));
-  const hit = memo?.get(passKey);
+  const hit = memo?.pass.get(passKey);
   if (hit) return hit;
 
   let sliceStart = now();
@@ -175,6 +197,7 @@ export async function runCollisionPass(
   }
   const outcome: CollisionOutcome = { state, scale, offset, orphanedParents: [], stats: { removed: 0, shrunk: 0, moved: 0, orphanedParents: orphans, tests } };
   const patched = new Map<string, NodeResult>();
+  const nextPatched = new Map<string, NodeResult>();
   const stats: SceneCollisionStats = { leaves: n, removed: 0, shrunk: 0, moved: 0, orphanedParents: orphans, tests, level: leafSettings.level };
   for (const src of leaves) {
     let changed = false;
@@ -187,13 +210,24 @@ export async function runCollisionPass(
     }
     if (!changed) continue;
     const res = results.get(src.nodeId) as NodeResult;
+    // The revision follows the leaf's own outcome, not the whole pass: an edit elsewhere that leaves this leaf alone keeps it.
+    const key = `${res.key}|lc:${outcomeKey(state, scale, offset, src)}`;
+    const kept = memo?.patched.get(key);
+    if (kept) {
+      patched.set(src.nodeId, kept);
+      nextPatched.set(key, kept);
+      continue;
+    }
     const mesh = applyOutcomeToMesh(src.mesh, outcome, src.first);
-    patched.set(src.nodeId, { ...res, key: `${res.key}|lc:${passKey}`, outputs: { ...res.outputs, [OUTPUT_KEY.geometry]: { kind: 'Mesh', value: mesh } } });
+    const fresh: NodeResult = { ...res, key, outputs: { ...res.outputs, [OUTPUT_KEY.geometry]: { kind: 'Mesh', value: mesh } } };
+    patched.set(src.nodeId, fresh);
+    nextPatched.set(key, fresh);
   }
   const result: CollisionPassResult = { patched, stats };
   if (memo) {
-    memo.clear();
-    memo.set(passKey, result);
+    memo.pass.clear();
+    memo.pass.set(passKey, result);
+    memo.patched = nextPatched;
   }
   return result;
 }

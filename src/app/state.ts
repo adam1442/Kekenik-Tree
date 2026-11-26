@@ -74,7 +74,7 @@ export function createAppStore(): Store<AppState> {
     selection: [],
     selectionLabel: '',
     ...loadViewPrefs(),
-    stats: { triangles: 0, vertices: 0, fps: 0, generationMs: 0, drawMs: 0, cameraDistance: 0 },
+    stats: { triangles: 0, vertices: 0, fps: 0, generationMs: 0, runDetail: '', drawMs: 0, cameraDistance: 0 },
     message: '',
     evaluating: false,
     evaluationProgress: 0,

@@ -153,6 +153,23 @@ export interface SceneModel {
   lightmap?: { enabled: boolean; resolution: number; layout: 'atlas' | 'udim' };
 }
 
+/** Where the time of one evaluation pass went (milliseconds). `nodesMs` includes time yielded to the event loop. */
+export interface EvaluationTiming {
+  /** Graph-wide set-up: topology, force volumes, claim lists. */
+  prepareMs: number;
+  /** Cache-key construction (parameter hash, input tokens) and cache lookups, summed over all nodes. */
+  keyMs: number;
+  /** Running `NodeDef.evaluate` of the cache misses (plus the bookkeeping of the hits). */
+  nodesMs: number;
+  /** Leaf-collision post pass. */
+  collisionMs: number;
+  /** `assembleScene`. */
+  assembleMs: number;
+}
+
+/** Timing of a pass that did no work (hand-built summaries in tests and exporters). */
+export const NO_TIMING: EvaluationTiming = { prepareMs: 0, keyMs: 0, nodesMs: 0, collisionMs: 0, assembleMs: 0 };
+
 export interface EvaluationSummary {
   /** Monotonic id of the run (generation token). */
   run: number;
@@ -168,4 +185,5 @@ export interface EvaluationSummary {
   /** Edge id -> instance label, e.g. "2,188". */
   edgeLabels: Map<string, string>;
   scene: SceneModel;
+  timing: EvaluationTiming;
 }

@@ -139,6 +139,22 @@ the whole catalogue + registry), the app ships as one inlined HTML file, and cac
 works on a snapshot + typed arrays, so a Worker backend can be swapped in behind `EngineHost` without touching nodes.
 **Progressive:** when the last full pass took > 60 ms (or on the first run) a LOD-3 preview is published first, then the refined result.
 
+**Incremental edits (K06).** The cache already limits `NodeDef.evaluate` to the edited node and its descendants; the rest of an edit is kept
+cheap by content-addressed reuse downstream of the evaluator:
+- *Slider drag.* `GraphSession.gesturing` is true from the first merged `setParam` until `endGesture()`. While it is, `EngineHost.run` computes
+  ONE preview pass: nodes whose fingerprint (`nodeFingerprints` / `changedNodeIds`) differs from the last full result, plus their descendants
+  (`downstreamOf`), run at `settings.dragLod` (`EvaluateOptions.interactive`); every other node keeps the full LOD and hits the cache. No
+  collision pass, no progressive passes, no Dynamic LOD (preview scenes bypass it). `gestureEnded` (or `dragSettleMs` of idle) runs the full pass.
+- *Collision pass.* Still solved globally (leaves compete with each other), but the patched leaf results are memoised under a revision that
+  hashes the leaf's OWN outcome (`CollisionMemo.patched`), so a leaf the pass left alone keeps its mesh object and `rev`.
+- *Dynamic LOD.* `applyDynamicLod` memoises the transformed entry per source mesh and revises `rev` from the entry's own scale slice (importance
+  ranks are global, so the old value-only tag could leave stale geometry); `modelOf` reuses the last analysis for a scene with identical entries.
+- *Viewport.* `SceneSync` diffs by node id + `rev`; unchanged entries keep their `BufferGeometry` and materials, changed ones reuse GPU buffers when
+  the layout is identical.
+- *Statistics.* `EvaluationSummary.timing` (prepare / keys / nodes / collision / assemble) plus snapshot and publish times are summed per run
+  (`app/runStats.ts`), shown as the Generation tooltip of the status bar and written to the debug log (`engine`, info). Benchmark:
+  `tests/perf/incremental.bench.test.ts`.
+
 **Viewport sync** (`viewport/sceneSync.ts`): one `Mesh` per graph node, keyed by node id + revision token (producer's cache key); unchanged nodes
 are untouched, changed nodes write into existing GPU buffers when the layout is identical (else new geometry, old disposed), removed nodes are
 disposed. `Viewport.refreshContent()` re-applies view mode / fit after in-place changes. `userData.nodeId` tags geometry; selection = yellow

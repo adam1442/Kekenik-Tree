@@ -5,12 +5,18 @@ import type { LodLevelSettings } from '../types';
 /** Dynamic LOD of a generated scene as discrete export levels: level k of n uses the LOD value k / (n - 1). */
 
 const models = new WeakMap<SceneModel, DynamicLodModel>();
+let lastAnalysis: { fingerprint: string; model: DynamicLodModel } | null = null;
 
-/** Importance analysis of a scene (cached per scene object: engine results are immutable). */
+/** Scenes with the same fingerprint have the same entries in the same order with the same content (revisions are content keys). */
+const sceneFingerprint = (scene: SceneModel, seed: number): string => `${seed}|${scene.entries.map((e) => `${e.nodeId}@${e.rev}@${e.lodWeight ?? ''}`).join(',')}`;
+
+/** Importance analysis of a scene (cached per scene object, and reused by the next scene with identical content). */
 export function modelOf(scene: SceneModel, seed: number): DynamicLodModel {
   let m = models.get(scene);
   if (!m) {
-    m = analyseScene(scene, seed);
+    const fingerprint = sceneFingerprint(scene, seed);
+    m = lastAnalysis?.fingerprint === fingerprint ? lastAnalysis.model : analyseScene(scene, seed);
+    lastAnalysis = { fingerprint, model: m };
     models.set(scene, m);
   }
   return m;

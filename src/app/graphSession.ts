@@ -56,6 +56,8 @@ export interface SessionEvents {
   /** Edge labels or root info changed. */
   decorationsChanged: undefined;
   settingsChanged: GraphSettings;
+  /** A continuous gesture (slider drag, scrub, gizmo drag) ended: the engine can run the full-quality pass. */
+  gestureEnded: undefined;
 }
 
 export interface AddNodeOptions {
@@ -103,6 +105,7 @@ export class GraphSession {
   /** Per-edge instance counts etc. supplied by the engine (edge id -> label). */
   private edgeLabelMap = new Map<string, string>();
   private rootInfoText: string | null = null;
+  private gestureActive = false;
   private diagMap = new Map<string, NodeDiagnostic>();
   private clipboard: ClipboardPayload | null = null;
   private readonly models = new Map<string, GraphModel>();
@@ -307,6 +310,14 @@ export class GraphSession {
   /** End of a continuous gesture (drag, scrub): the next change starts a new history entry. */
   endGesture(): void {
     this.deps.undo.seal();
+    if (!this.gestureActive) return;
+    this.gestureActive = false;
+    this.events.emit('gestureEnded', undefined);
+  }
+
+  /** True between the first merged `setParam` of a drag and `endGesture()`: the engine shows a cheap preview meanwhile. */
+  get gesturing(): boolean {
+    return this.gestureActive;
   }
 
   private notify(msg: string): void {
@@ -321,6 +332,7 @@ export class GraphSession {
     if (!node) return;
     const prev = node.params[paramId] ?? { value: null };
     const next: ParamState = { ...structuredClone(prev), ...structuredClone(patch) };
+    this.gestureActive = merge;
     this.exec(new SetParamCommand(this.current, nodeId, paramId, next, merge ? `param:${nodeId}:${paramId}` : undefined));
   }
 

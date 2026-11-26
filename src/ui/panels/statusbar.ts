@@ -19,10 +19,12 @@ export function createStatusBar(store: Store<AppState>): { el: HTMLElement; disp
     tris.textContent = fmt(s.stats.triangles);
     verts.textContent = fmt(s.stats.vertices);
     gen.textContent = `${s.stats.generationMs.toFixed(1)} ms${s.evaluationPreview ? ' (preview)' : ''}`;
+    genCell.title = s.stats.runDetail;
     fps.textContent = s.stats.fps > 0 ? String(Math.round(s.stats.fps)) : '–';
   };
   for (const v of [sel, tris, verts, gen, fps]) v.style.fontWeight = '500';
-  const el = h('div', 'kt-statusbar', msg, cell('Selection:', sel), cell('Triangles:', tris), cell('Vertices:', verts), cell('Generation:', gen), cell('FPS:', fps));
+  const genCell = cell('Generation:', gen);
+  const el = h('div', 'kt-statusbar', msg, cell('Selection:', sel), cell('Triangles:', tris), cell('Vertices:', verts), genCell, cell('FPS:', fps));
   render(store.get());
   const unsub = store.subscribe((s) => render(s));
   return { el, dispose: unsub };

@@ -5,9 +5,10 @@ import { createDebugLogger } from '@/core/debugLog';
 import { EventBus } from '@/core/eventBus';
 import type { Logger } from '@/core/logger';
 import type { Store } from '@/core/store';
-import { collisionIsActive, GraphEvaluator, ParamSnapshotCache, snapshotGraph } from '@/graph/engine';
+import { changedNodeIds, collisionIsActive, GraphEvaluator, nodeFingerprints, ParamSnapshotCache, snapshotGraph } from '@/graph/engine';
 import type { AppEvents } from './context';
 import type { GraphSession } from './graphSession';
+import { addPass, emptyRunStats, formatRunStats, type RunStats } from './runStats';
 import { activeDocument } from './state';
 
 /** LOD index per UI level (0 = highest detail). Highest and High share full detail until LOD generation exists (6A). */
@@ -24,6 +25,10 @@ export interface EngineSettings {
   budgetMs: number;
   /** Delay that coalesces rapid edits (slider scrubbing) into one run. */
   debounceMs: number;
+  /** While a slider is dragged the edited nodes (and their descendants) are evaluated at this LOD; the full result follows on release. */
+  dragLod: number;
+  /** Safety net: a drag preview that was not followed by a release is refined after this much idle time. */
+  dragSettleMs: number;
 }
 
 export interface EngineEvents {
@@ -51,7 +56,7 @@ export interface EngineDeps {
 export class EngineHost {
   readonly events = new EventBus<EngineEvents>();
   readonly evaluator = new GraphEvaluator();
-  settings: EngineSettings = { progressive: true, previewLod: 3, previewThresholdMs: 60, budgetMs: 8, debounceMs: 16 };
+  settings: EngineSettings = { progressive: true, previewLod: 3, previewThresholdMs: 60, budgetMs: 8, debounceMs: 16, dragLod: 3, dragSettleMs: 400 };
 
   private readonly paramCache = new ParamSnapshotCache();
   private readonly logger: Logger;
@@ -61,6 +66,10 @@ export class EngineHost {
   private latestResult: EvaluationSummary | null = null;
   private lastFullMs = Infinity;
   private lastProgressPush = 0;
+  private settleTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Node fingerprints of the last published full-detail result: what a drag preview is compared against. */
+  private fullPrints = new Map<string, string>();
+  private lastRunStats: RunStats | null = null;
   private runId = 0;
   private disposed = false;
 
@@ -78,6 +87,7 @@ export class EngineHost {
       }),
       store.select((s) => `${s.activeDocumentId}|${activeDocument(s).seed}|${s.lodLevel}`, () => this.schedule(0)),
       graph.events.on('modelSwapped', () => this.schedule(0)),
+      graph.events.on('gestureEnded', () => this.schedule(0)),
     );
   }
 
@@ -85,9 +95,15 @@ export class EngineHost {
     return this.latestResult;
   }
 
+  /** Statistics of the last finished run (also written to the debug log and the status bar tooltip). */
+  get lastRun(): RunStats | null {
+    return this.lastRunStats;
+  }
+
   /** Coalesce requests: the run starts `delayMs` after the LAST request. */
   schedule(delayMs = this.settings.debounceMs): void {
     if (this.disposed) return;
+    this.clearSettle();
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = null;
@@ -110,8 +126,18 @@ export class EngineHost {
     this.current?.cancel();
   }
 
-  /** Evaluate now and resolve when the (full-detail) pass is done or was superseded. Used by tests and exporters. */
-  async run(): Promise<EvaluationSummary | null> {
+  private clearSettle(): void {
+    if (this.settleTimer === null) return;
+    clearTimeout(this.settleTimer);
+    this.settleTimer = null;
+  }
+
+  /**
+   * Evaluate now and resolve when the (full-detail) pass is done or was superseded. Used by tests and exporters.
+   * While a slider is being dragged (`graph.gesturing`, unless `refine`) only a preview is computed: the edited
+   * nodes and their descendants at `dragLod`, no collision pass, no progressive passes; the release runs the full pass.
+   */
+  async run(refine = false): Promise<EvaluationSummary | null> {
     if (this.disposed) return null;
     const { store, graph } = this.deps;
     this.current?.cancel();
@@ -119,7 +145,12 @@ export class EngineHost {
     this.current = source;
     const run = ++this.runId;
     this.events.emit('started', { run });
+    const t0 = performance.now();
     const snap = snapshotGraph(graph.model, this.paramCache);
+    const dirty = graph.gesturing && !refine ? changedNodeIds(this.fullPrints, snap) : null;
+    const interactive = dirty !== null && dirty.size > 0 && dirty.size < snap.nodes.length;
+    const stats = emptyRunStats(interactive);
+    stats.snapshotMs = performance.now() - t0;
     const seed = activeDocument(store.get()).seed;
     const lod = LOD_INDEX[store.get().lodLevel];
     const common = {
@@ -137,10 +168,22 @@ export class EngineHost {
     const wantPreview = this.settings.progressive && lod < this.settings.previewLod && this.lastFullMs > this.settings.previewThresholdMs;
     store.set({ evaluating: true, evaluationProgress: 0 });
     try {
+      if (interactive) {
+        const quick = await this.evaluator.evaluate(snap, { ...common, lod, collision: false, preview: true, interactive: { lod: this.settings.dragLod, dirty } });
+        if (source.token.cancelled) return null;
+        addPass(stats, quick);
+        this.publish(quick, stats);
+        this.settleTimer = setTimeout(() => {
+          this.settleTimer = null;
+          void this.run(true);
+        }, this.settings.dragSettleMs);
+        return quick;
+      }
       if (wantPreview) {
         const quick = await this.evaluator.evaluate(snap, { ...common, lod: this.settings.previewLod, preview: true });
         if (source.token.cancelled) return null;
-        this.publish(quick);
+        addPass(stats, quick);
+        this.publish(quick, stats);
       }
       // Leaf collision removal is a post pass: show the plain tree first, the result pops in when the pass is done.
       let plainMs = 0;
@@ -148,18 +191,23 @@ export class EngineHost {
         const plain = await this.evaluator.evaluate(snap, { ...common, lod, collision: false });
         if (source.token.cancelled) return null;
         plainMs = plain.totalMs;
-        this.publish(plain);
+        addPass(stats, plain);
+        this.publish(plain, stats);
       }
       const full = await this.evaluator.evaluate(snap, { ...common, lod });
       if (source.token.cancelled) return null;
       this.lastFullMs = full.totalMs + plainMs;
-      this.publish(full);
+      this.fullPrints = nodeFingerprints(snap);
+      addPass(stats, full);
+      this.publish(full, stats);
       return full;
     } catch (err) {
       if (err instanceof CancelledError) return null;
       this.logger.error(`Evaluation failed: ${err instanceof Error ? err.message : String(err)}`);
       return null;
     } finally {
+      stats.totalMs = performance.now() - t0;
+      if (stats.passes > 0 && !source.token.cancelled) this.finishRun(stats);
       if (this.current === source) {
         this.current = null;
         store.set({ evaluating: false, evaluationProgress: 1 });
@@ -167,8 +215,16 @@ export class EngineHost {
     }
   }
 
-  private publish(s: EvaluationSummary): void {
+  /** Remember the run, show it in the status bar tooltip and write it to the debug log. */
+  private finishRun(stats: RunStats): void {
+    this.lastRunStats = stats;
+    this.deps.store.set((st) => ({ stats: { ...st.stats, runDetail: formatRunStats(stats) } }));
+    this.logger.info(formatRunStats(stats, ' | '));
+  }
+
+  private publish(s: EvaluationSummary, stats: RunStats): void {
     const { store, graph } = this.deps;
+    const t0 = performance.now();
     this.latestResult = s;
     graph.setDiagnostics(s.diagnostics);
     graph.setEdgeLabels(s.edgeLabels);
@@ -178,11 +234,13 @@ export class EngineHost {
       stats: { ...st.stats, triangles: s.scene.stats.triangles, vertices: s.scene.stats.vertices, generationMs: s.totalMs },
     }));
     this.events.emit('result', s);
+    stats.publishMs += performance.now() - t0;
   }
 
   dispose(): void {
     this.disposed = true;
     if (this.timer !== null) clearTimeout(this.timer);
+    this.clearSettle();
     this.current?.cancel();
     this.unsubs.forEach((u) => u());
     this.events.clear();
