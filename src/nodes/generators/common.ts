@@ -266,17 +266,20 @@ export function emitStructureOutput(
   const resolvedMaterial = resolveMaterialRef(chosen, new Rng(seed).fork('material'), undefined, seasonT);
   const parentSkin = extractParentSkin(inputs);
   const hasMesh = !spineOnly && skeleton.count > 0;
-  const mesh = hasMesh
+  const tubeOptions = hasMesh ? tubeOptionsFromParams(params, lod, parent ?? null, resolvedMaterial, seed, skeleton, parentMaterial ?? materialId) : null;
+  const mesh = tubeOptions
     ? buildTubeMesh(skeleton, {
-        ...tubeOptionsFromParams(params, lod, parent ?? null, resolvedMaterial, seed, skeleton, parentMaterial ?? materialId),
+        ...tubeOptions,
         ...skipOptions(skeleton, params, parent ?? null, hiddenBranches),
         ...(parentSkin ? { parentSkin } : {}),
       })
     : emptyMeshData();
+  // The mesh above is final (displacement included): children read it through `skin`, they never re-derive it.
+  const displaced = tubeOptions?.displace !== undefined || tubeOptions?.displaceField !== undefined;
 
   const instances = instancesOverride ?? skeleton.branches.length;
   return {
-    children: { kind: 'Structure', value: { skeleton, materialId: resolvedMaterial, ...(hasMesh ? { skin: new ParentSkin(mesh, skeleton) } : {}), ...(table ? { instances: table } : {}) } } satisfies PortValue,
+    children: { kind: 'Structure', value: { skeleton, materialId: resolvedMaterial, ...(hasMesh ? { skin: new ParentSkin(mesh, skeleton, displaced) } : {}), ...(table ? { instances: table } : {}) } } satisfies PortValue,
     [OUTPUT_KEY.geometry]: { kind: 'Mesh', value: mesh },
     [OUTPUT_KEY.instances]: { kind: 'Scalar', value: instances },
     [OUTPUT_KEY.branchCount]: { kind: 'Scalar', value: skeleton.branches.length },

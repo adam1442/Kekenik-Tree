@@ -29,11 +29,13 @@ import {
   orientLeaf,
   parentBasis,
   resolveSide,
-  weldToSkin,
   type AnchorStyle,
 } from '@/geometry/leafPlacement';
+import { sampleAttach } from '@/generators/attach';
+import type { SkinProbe } from '@/generators/weld';
 import { asMeshAlignment, MESH_PARENT_TYPES, meshAlignmentAxis } from '@/generators/common/meshAlignment';
 import { LEAF_WIDTH_DEFAULT } from './params';
+import { attachProbeOf } from './attachSkin';
 import { cutoutAspect } from '@/materials/cutouts/frame';
 import { legacyLeafSizeMode, readLeafPlacement, type LeafPlacementConfig } from './leafPlacementParams';
 import { resolveLeafLighting } from './leafLightingParams';
@@ -128,6 +130,8 @@ interface LeafEnv {
   cfg: LeafPlacementConfig;
   anchors: AnchorResolver;
   parentSide: Float32Array | undefined;
+  /** Queries of the parent's displaced skin for Weld (null = analytic tube). */
+  probe: SkinProbe | null;
   deform: LeafDeformConfig;
   resolution: LeafResolution;
   /** Height-map samplers by material id (null = none / not decoded). */
@@ -179,11 +183,11 @@ function leafCards(ctx: NodeContext, parent: Skeleton, pl: Placement, k: number,
   const roll = deg2rad(varied(rng, p, 'rollAngle', 0)) + post.roll;
   const blade = bladeBasis(axis, facing, roll);
 
-  // Weld: base on the skin of the parent tube (anchored cutout placements keep their anchor position).
+  // Weld: base on the skin of the parent (its displaced mesh when it has one); anchored cutout placements keep their anchor position.
   let basePos: V3 = s.position;
   if (cfg.weld && !pl.anchor) {
-    const welded = weldToSkin(s.position, T, out, s.radius);
-    if (welded) basePos = welded;
+    const welded = sampleAttach(env.probe, { axisPoint: s.position, tangent: T, normal: basis.normal, binormal: basis.binormal, radius: s.radius, slope: 0, azimuth: az }, az);
+    if (welded) basePos = welded.position;
     else if (!cfg.keepFailedWelds) return null;
   }
   const attach: V3 = [basePos[0] + post.offset[0], basePos[1] + post.offset[1], basePos[2] + post.offset[2]];
@@ -387,6 +391,7 @@ function evaluateLeafNode(ctx: NodeContext, inputs: NodeInputs, p: NodeParams, b
     cfg,
     anchors: new AnchorResolver((branchId) => chainOf(lineage, parent, branchIndex.get(branchId) ?? -1)),
     parentSide: parent.attributes.get('side'),
+    probe: attachProbeOf(inputs, parent),
     deform: readLeafDeform(p),
     resolution: readLeafResolution(p),
     heights: new Map(),

@@ -1,5 +1,6 @@
 import type { Curve } from '@/contracts/curve';
-import { bvhSurface, type SkinBvh } from './bvhSurface';
+import { bvhSurface } from './bvhSurface';
+import type { SkinBvh } from './skinProbe';
 import { coneFromPolyline, sagScale, tubeSurface, type ParentSurface } from './surface';
 
 /** Parent segments around the attachment that the ray cast surface and the cone fit consider (each side). */

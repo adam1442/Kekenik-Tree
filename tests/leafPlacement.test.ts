@@ -7,6 +7,7 @@ import { SkeletonBuilder, type Skeleton } from '@/contracts/skeleton';
 import { createLogger } from '@/core/logger';
 import { Rng } from '@/core/rng';
 import { getNodeDef, migrateNodeParams, registerDiscoveredNodes } from '@/graph/registry';
+import { projectToSkin, type AttachSample } from '@/generators/attach';
 import { buildLineage, chainOf } from '@/geometry/lineage';
 import { cross, dot, len, norm, sub, type V3 } from '@/geometry/math3';
 import { MeshAccumulator, newVertex } from '@/geometry/meshAccumulator';
@@ -24,7 +25,6 @@ import {
   orientLeaf,
   ORIENTATION_STEPS,
   resolveSide,
-  weldToSkin,
   type AnchorStyle,
   type LeafFrame,
   type OrientationStep,
@@ -180,13 +180,13 @@ describe('orientation pipeline', () => {
 });
 
 describe('weld, cross, sides, size', () => {
-  it('weldToSkin lands on the tube surface; hair-thin parents have no skin', () => {
-    const p = weldToSkin([0, 0, 2], UP, norm([1, 1, 0.3]), 0.25);
+  it('the analytic attach skin lands on the tube surface; hair-thin parents have no skin', () => {
+    const p = projectToSkin(null, { origin: [0, 0, 2], axis: UP, direction: norm([1, 1, 0.3]), radius: 0.25 });
     expect(p).not.toBeNull();
-    const q = p as V3;
+    const q = (p as AttachSample).position;
     expect(Math.hypot(q[0], q[1])).toBeCloseTo(0.25, 6);
     expect(q[2]).toBeCloseTo(2, 6);
-    expect(weldToSkin([0, 0, 0], UP, [1, 0, 0], 0.001)).toBeNull();
+    expect(projectToSkin(null, { origin: [0, 0, 0], axis: UP, direction: [1, 0, 0], radius: 0.001 })).toBeNull();
   });
 
   it('the crossed copy is orthogonal to the leaf', () => {

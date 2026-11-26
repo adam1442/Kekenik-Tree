@@ -10,16 +10,15 @@ import {
   SECTION_CORE,
   SECTION_INNER,
   SECTION_OUTER,
-  type KnotFrame,
   type ParentUv,
 } from '@/generators/knot';
 import { choosePatches, MATERIAL_INHERITED, UV_TILES_ATTR, UV_TWIST_ATTR, UV_UOFFSET_ATTR, UV_V_ATTR, type PatchRow } from '@/generators/uv';
-import { sagScale } from '@/generators/weld';
 import { MeshAccumulator, newVertex, type VertexAttrs } from '@/geometry/meshAccumulator';
 import { createSeasonSampler } from '@/seasons';
 import { resolveMaterialRef } from '@/materials/materialSource';
 import { barkRingColor } from './common';
 import { emptyFoliage, foliageOutput, isActive, collectPlacements, parentOf, parentWind, type Placement } from './foliageCommon';
+import { attachFrameAt, attachProbeOf } from './attachSkin';
 import { readKnotConfig, rectOrNull, sampleKnotShape, type KnotConfig } from './knotConfig';
 import { libraryUvAreas } from './uvConfig';
 import type { UvRect } from '@/generators/uv';
@@ -44,31 +43,6 @@ export class IndexBucket {
     }
     this.data[this.length++] = i;
   }
-}
-
-/** Surface frame of the parent at a placement: axis point, ring frame, radius (sag corrected) and taper. */
-export function knotFrame(parent: Skeleton, branch: Branch, pl: Placement): KnotFrame {
-  const s = pl.sample;
-  const last = branch.start + branch.count - 1;
-  const point = Math.min(last, Math.max(branch.start, s.parentPoint));
-  const i0 = Math.max(branch.start, point - 1);
-  const i1 = Math.min(last, point + 1);
-  const dist = Math.hypot(
-    (parent.position[i1 * 3] as number) - (parent.position[i0 * 3] as number),
-    (parent.position[i1 * 3 + 1] as number) - (parent.position[i0 * 3 + 1] as number),
-    (parent.position[i1 * 3 + 2] as number) - (parent.position[i0 * 3 + 2] as number),
-  );
-  const slope = dist > 1e-9 ? ((parent.radius[i1] as number) - (parent.radius[i0] as number)) / dist : 0;
-  const sides = parent.attributes.get('radialSides')?.[point] ?? 0;
-  return {
-    axisPoint: [s.position[0], s.position[1], s.position[2]],
-    tangent: [s.tangent[0], s.tangent[1], s.tangent[2]],
-    normal: [s.normal[0], s.normal[1], s.normal[2]],
-    binormal: [s.binormal[0], s.binormal[1], s.binormal[2]],
-    radius: Math.max(1e-4, s.radius * sagScale(sides)),
-    slope,
-    azimuth: pl.placement.azimuthRad,
-  };
 }
 
 /**
@@ -132,6 +106,7 @@ export function evaluateKnot(ctx: NodeContext, inputs: NodeInputs, p: NodeParams
   const areas = libraryUvAreas();
   const seasons = createSeasonSampler(p);
   const segments = knotSegments(cfg.segments, ctx.lod);
+  const probe = attachProbeOf(inputs, parent);
   const noise = createSimplex(new Rng(ctx.seed).fork(`knot-noise:${cfg.noiseSeed}`).seed);
   const branchOf = new Map<number, Branch>();
   for (const b of parent.branches) branchOf.set(b.id, b);
@@ -162,7 +137,7 @@ export function evaluateKnot(ctx: NodeContext, inputs: NodeInputs, p: NodeParams
     const core = chooseMaterial(cfg.coreRows, rng.fork('core-material'), parentMaterial, areas, transition);
     const shape = sampleKnotShape(cfg, rng.fork('shape'), inner.rect, core.rect);
     const nr = rng.fork('noise');
-    const frame = knotFrame(parent, branch, pl);
+    const frame = attachFrameAt(parent, branch, pl);
     const mesh = buildKnotMesh({
       frame,
       shape,
@@ -170,6 +145,7 @@ export function evaluateKnot(ctx: NodeContext, inputs: NodeInputs, p: NodeParams
       parentUv: parentUvAtPlacement(parent, branch, pl),
       noise,
       noiseOffset: [nr.range(-50, 50), nr.range(-50, 50)],
+      probe,
     });
 
     const wind = parentWind(parent, pl.sample.parentPoint, made * 13 + 3, pl.sample.position);

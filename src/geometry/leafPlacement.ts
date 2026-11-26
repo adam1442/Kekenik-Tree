@@ -220,18 +220,6 @@ export function applyFinal(f: LeafFrame, fin: FinalAdjustments): LeafFrame {
   return tidy({ axis: turn(f.axis), side: turn(f.side) });
 }
 
-/* --------------------------------------------------------------------------------------- weld */
-
-/** Parents thinner than this have no skin to weld to (leaf / frond parents, hair-thin spines). */
-export const WELD_MIN_RADIUS = 0.0015;
-
-/** Point of the parent tube's skin in direction `outward` from its spine point; null when the parent has no skin. */
-export function weldToSkin(spine: V3, tangent: V3, outward: V3, radius: number): V3 | null {
-  if (!(radius >= WELD_MIN_RADIUS)) return null;
-  const o = orthogonalize(outward, norm(tangent, UP));
-  return [spine[0] + o[0] * radius, spine[1] + o[1] * radius, spine[2] + o[2] * radius];
-}
-
 /* -------------------------------------------------------------------------------- cross / side */
 
 /** Side direction of the crossed copy: the leaf turned 90 degrees about its growth axis. */

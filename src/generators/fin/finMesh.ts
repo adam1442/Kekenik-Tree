@@ -1,5 +1,7 @@
 import { clamp } from '@/core/math';
-import { parentSkin, type KnotFrame, type KnotNoiseSource } from '@/generators/knot';
+import { attachSurface } from '@/generators/attach';
+import type { KnotFrame, KnotNoiseSource } from '@/generators/knot';
+import type { SkinProbe } from '@/generators/weld/skinProbe';
 import { gridShape, negateInPlace, shapeFrames, shouldFlipFront, windingFollowingNormals, type PlanarShape } from '@/generators/surfaceDetail';
 import { cross, dot, norm, rotate, type V3 } from '@/geometry/math3';
 
@@ -37,6 +39,8 @@ export interface FinMeshInput {
   shape?: PlanarShape;
   /** World up (+Z in this project). */
   up?: V3;
+  /** Mesh queries of the parent's final (displaced) skin; absent = the analytic cone of `frame`. */
+  probe?: SkinProbe | null;
 }
 
 export interface FinMesh {
@@ -87,7 +91,7 @@ export function buildFinMesh(inp: FinMeshInput): FinMesh {
   const baseSkin = new Float32Array(count * 3);
   const baseAlong = new Float32Array(count);
   const hostNormals = new Float32Array(count * 3);
-  const surface = parentSkin(inp.frame);
+  const surface = attachSurface(inp.frame, inp.probe ?? null);
   const out = new Float64Array(7);
 
   // Frame at the attach point.
