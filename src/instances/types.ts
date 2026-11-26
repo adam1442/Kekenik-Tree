@@ -1,3 +1,5 @@
+import type { Curve } from '@/core/curve';
+
 /**
  * Per-instance editing (Node mode). An *instance* is one spawn of a generator: a trunk, a branch, a root or a spine.
  * Pieces of an instance are instances too: each split half and each extension (a branch that continues an open end)
@@ -26,6 +28,11 @@ export type OverrideScalar = number | boolean | string;
 export interface OverrideParam {
   mode: OverrideMode;
   value: OverrideScalar;
+  /**
+   * Offset curve (y = 0 is neutral) ADDED to the generator's curve: the profile curve of a numeric parameter or the
+   * value of a curve parameter. Independent of `value`, so one parameter can carry a value offset and a curve offset.
+   */
+  curveOffset?: Curve;
 }
 
 /** Placement transform applied to the procedural spawn (all offsets, neutral = 0 / 1). */

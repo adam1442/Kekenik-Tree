@@ -1,3 +1,4 @@
+import type { GizmoSpace } from '@/contracts/app';
 import type { Skeleton } from '@/contracts/skeleton';
 import type { InstanceTable } from '@/instances/types';
 import type { PickRay } from '../picking/instancePicker';
@@ -165,4 +166,22 @@ export function angleArcAxis(f: Pick<InstanceFrame, 'parentAxis' | 'branchDir'>)
 /** Snap `v` to multiples of `step` when `on`. */
 export function snap(v: number, step: number, on: boolean): number {
   return on ? Math.round(v / step) * step : v;
+}
+
+const WORLD_UP: V3 = [0, 0, 1];
+/** Below this |parentAxis . up| a world-space azimuth turn would no longer follow the branch: the local axis is kept. */
+const WORLD_AXIS_MIN = 0.35;
+
+/**
+ * Axis of the Rotation handle. Local space: the parent axis (the azimuth the override stores). World space: the scene's
+ * up axis, as long as the parent is steep enough for a turn about it to be the same motion; a near-horizontal parent
+ * keeps its own axis.
+ */
+export function rotationAxis(f: Pick<InstanceFrame, 'parentAxis'>, space: GizmoSpace): V3 {
+  return space === 'world' && Math.abs(dot(f.parentAxis, WORLD_UP)) >= WORLD_AXIS_MIN ? WORLD_UP : f.parentAxis;
+}
+
+/** +1 / -1: sign that converts an angle measured about `axis` into the azimuth about the parent axis. */
+export function azimuthSign(axis: V3, f: Pick<InstanceFrame, 'parentAxis'>): number {
+  return dot(axis, f.parentAxis) >= 0 ? 1 : -1;
 }

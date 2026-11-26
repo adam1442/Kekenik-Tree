@@ -2,19 +2,21 @@ import { Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from 'three';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import type { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import type { GizmoSpace } from '@/contracts/app';
 import type { HandleId } from '@/instances/mappings';
 import { createThickMaterial, ThickSegment } from '../thickLines';
 import type { Viewport } from '../viewport';
-import { add, angleArcAxis, cross, norm, planeBasis, scale, sub, type InstanceFrame, type V3 } from './nodeModeMath';
+import { add, angleArcAxis, cross, norm, planeBasis, rotationAxis, scale, sub, type InstanceFrame, type V3 } from './nodeModeMath';
 
 export const GIZMO_ORANGE = 0xffa91f;
 export const GIZMO_KNOB = 0xffc94d;
-const ARC_PX = { rotation: 74, angle: 104, roll: 30 } as const;
-const ARC_SPAN = { rotation: 0.78, angle: 0.62, roll: 0.9 } as const;
+const ARC_PX = { rotation: 74, angle: 104, roll: 30, radius: 42 } as const;
+/** Half span (radians) of the drawn arc; the radius ring is a full circle. */
+const ARC_SPAN = { rotation: 0.78, angle: 0.62, roll: 0.9, radius: Math.PI } as const;
 const ROLL_OFFSET_PX = 54;
 const SEGMENTS = 20;
 
-export type ArcId = 'rotation' | 'angle' | 'roll';
+export type ArcId = 'rotation' | 'angle' | 'roll' | 'radius';
 
 interface ArcDef {
   id: ArcId;
@@ -44,8 +46,9 @@ function arcPositions(a: ArcDef, from: number, to: number): Float32Array {
 }
 
 /**
- * The orange on-screen gizmo of Node mode: thick arcs for rotation / start angle / roll, a base disc (position along
- * parent), a tip disc (length) and a bend knob. Everything is built in pixel units and scaled by the world size of one
+ * The orange on-screen gizmo of Node mode: thick arcs for rotation / start angle / roll, a ring at the base (radius), a
+ * base disc (position along parent), a tip disc (length) and a bend knob. In World space the rotation arc turns around
+ * the scene's up axis. Everything is built in pixel units and scaled by the world size of one
  * pixel at the instance, so it keeps a constant screen size. Arcs are drawn twice (depth-tested + faint ghost) so they
  * stay readable behind geometry.
  */
@@ -102,7 +105,7 @@ export class NodeModeGizmo {
   }
 
   /** Show the gizmo for `frame` with the handles the node type maps (others stay hidden). */
-  setTarget(frame: InstanceFrame | null, enabled: ReadonlySet<HandleId>): void {
+  setTarget(frame: InstanceFrame | null, enabled: ReadonlySet<HandleId>, space: GizmoSpace = 'local'): void {
     this.frame = frame;
     this.enabled = new Set(enabled);
     this.clearArcs();
@@ -112,8 +115,9 @@ export class NodeModeGizmo {
       return;
     }
     const rot = planeBasis(frame.parentAxis, frame.branchDir);
+    const turn = planeBasis(rotationAxis(frame, space), frame.branchDir);
     const defs: ArcDef[] = [];
-    if (enabled.has('rotation')) defs.push({ id: 'rotation', center: [0, 0, 0], u: rot.u, v: rot.v, radius: ARC_PX.rotation, at: 0, span: ARC_SPAN.rotation });
+    if (enabled.has('rotation')) defs.push({ id: 'rotation', center: [0, 0, 0], u: turn.u, v: turn.v, radius: ARC_PX.rotation, at: 0, span: ARC_SPAN.rotation });
     if (enabled.has('angle')) {
       const normal = angleArcAxis(frame);
       const u = frame.parentAxis;
@@ -123,6 +127,10 @@ export class NodeModeGizmo {
     if (enabled.has('roll')) {
       const b = planeBasis(frame.branchDir, rot.u);
       defs.push({ id: 'roll', center: scale(frame.branchDir, ROLL_OFFSET_PX), u: b.u, v: b.v, radius: ARC_PX.roll, at: 0, span: ARC_SPAN.roll });
+    }
+    if (enabled.has('radius')) {
+      const ring = planeBasis(frame.branchDir, rot.u);
+      defs.push({ id: 'radius', center: [0, 0, 0], u: ring.u, v: ring.v, radius: ARC_PX.radius, at: 0, span: ARC_SPAN.radius });
     }
     this.arcs = defs;
     for (const a of defs) {

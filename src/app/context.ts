@@ -1,4 +1,4 @@
-import type { AppState } from '@/contracts/app';
+import type { AppState, MessageAction } from '@/contracts/app';
 import type { EventBus } from '@/core/eventBus';
 import type { Store } from '@/core/store';
 import type { DockManager } from '@/ui/docking/dockManager';
@@ -42,7 +42,8 @@ export interface AppContext {
   dock: DockManager | null;
   /** Currently active 3D viewport (set by the viewport panel). */
   viewport: Viewport | null;
-  notify(message: string): void;
+  /** Status-bar toast; `action` adds a button (Undo ...) that is shown as long as the message. */
+  notify(message: string, action?: MessageAction): void;
 }
 
 let current: AppContext | null = null;

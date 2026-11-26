@@ -2,18 +2,23 @@ import { Raycaster, Vector2, Vector3 } from 'three';
 import type { AppContext } from '@/app/context';
 import type { SceneModel } from '@/contracts/engine';
 import { OverrideEditor } from '@/instances/editor';
-import { resolveHandle, type HandleId, type HandleTarget } from '@/instances/mappings';
+import type { GizmoSpace } from '@/contracts/app';
+import { HANDLE_IDS, resolveHandle, type HandleId, type HandleTarget } from '@/instances/mappings';
 import { sameInstance, type InstanceKindValue, type InstanceRef, type InstanceTransform } from '@/instances/types';
 import type { Skeleton } from '@/contracts/skeleton';
 import { NodeModeGizmo, type ArcId } from './gizmos/nodeModeGizmo';
+import { handleTooltip } from './gizmos/nodeModeTooltips';
 import {
   angleArcAxis,
+  azimuthSign,
   computeInstanceFrame,
+  len,
   lineParamClosestToRay,
   norm,
   planeAngle,
   polylineUClosestToRay,
   rayPlane,
+  rotationAxis,
   snap,
   sub,
   wrapAngle,
@@ -41,9 +46,20 @@ interface DragState {
   u0: number;
   hit0: V3 | null;
   pixel: number;
+  /** Axis the arc handles turn about (Rotation depends on the gizmo space) and the sign into the stored azimuth. */
+  axis: V3;
+  azimuthSign: number;
 }
 
-const HANDLE_ORDER: HandleId[] = ['position', 'rotation', 'angle', 'roll', 'length', 'radius', 'bend'];
+const ARC_HANDLES: readonly ArcId[] = ['rotation', 'angle', 'roll', 'radius'];
+
+/** Axis of the arc handle `handle` in the given gizmo space. */
+function arcAxis(handle: ArcId, f: InstanceFrame, space: GizmoSpace): V3 {
+  if (handle === 'rotation') return rotationAxis(f, space);
+  return handle === 'roll' || handle === 'radius' ? f.branchDir : angleArcAxis(f);
+}
+
+const isArcHandle = (h: HandleId): h is ArcId => ARC_HANDLES.includes(h as ArcId);
 
 /**
  * Node mode: click / marquee picking of single instances, hover highlight, keyboard navigation (parent / children /
@@ -60,6 +76,10 @@ export class NodeModeController {
   private marquee: { x0: number; y0: number; el: HTMLDivElement } | null = null;
   private hoverRaf = 0;
   private lastMove: PointerEvent | null = null;
+  /** Drag pointer events are coalesced: only the newest one of a frame is applied (one generator run per frame). */
+  private dragRaf = 0;
+  private dragEvent: PointerEvent | null = null;
+  private readonly camDir = new Vector3();
   private readonly ray = new Raycaster();
   private readonly readout: HTMLDivElement;
   private readonly unsubs: (() => void)[] = [];
@@ -84,6 +104,7 @@ export class NodeModeController {
     this.unsubs.push(
       store.select((s) => s.editMode, (m) => this.setActive(m === 'node')),
       store.select((s) => s.instanceSelection, () => this.refreshGizmo()),
+      store.select((s) => s.gizmoSpace, () => this.refreshGizmo()),
       store.select((s) => s.selection, (sel) => {
         const cur = store.get().instanceSelection;
         const keep = cur.filter((r) => sel.includes(r.nodeId));
@@ -201,8 +222,7 @@ export class NodeModeController {
 
   private enabledHandles(frame: InstanceFrame, nodeType: string, kind: InstanceKindValue): Set<HandleId> {
     const out = new Set<HandleId>();
-    for (const h of HANDLE_ORDER) {
-      if (h === 'radius') continue; // radius is edited from the Properties panel (Radius override)
+    for (const h of HANDLE_IDS) {
       if (resolveHandle(nodeType, h, { rootLevel: frame.rootLevel, kind })) out.add(h);
     }
     if (frame.parentCandidate !== 0) out.delete('position');
@@ -217,14 +237,14 @@ export class NodeModeController {
     }
     const p = this.primary();
     const f = p ? this.frameOf(p) : null;
-    this.gizmo.setTarget(f ? f.frame : null, f ? this.enabledHandles(f.frame, f.nodeType, f.kind) : new Set());
+    this.gizmo.setTarget(f ? f.frame : null, f ? this.enabledHandles(f.frame, f.nodeType, f.kind) : new Set(), this.app.store.get().gizmoSpace);
   }
 
   private relayoutDuringDrag(): void {
     const d = this.drag;
     if (!d) return;
     const f = this.frameOf(d.primary);
-    if (f) this.gizmo.setTarget(f.frame, this.enabledHandles(f.frame, f.nodeType, f.kind));
+    if (f) this.gizmo.setTarget(f.frame, this.enabledHandles(f.frame, f.nodeType, f.kind), this.app.store.get().gizmoSpace);
   }
 
   private hitHandle(e: PointerEvent): HandleId | null {
@@ -242,7 +262,7 @@ export class NodeModeController {
         bestD = d;
       }
     }
-    for (const id of ['rotation', 'angle', 'roll'] as ArcId[]) {
+    for (const id of ARC_HANDLES) {
       const pts = this.gizmo.arcWorld(id).map((p) => this.toScreen(p));
       for (let i = 0; i < pts.length - 1; i++) {
         const a = pts[i];
@@ -276,10 +296,14 @@ export class NodeModeController {
     }
     const ray = this.rayOf(e);
     const f = info.frame;
-    const d: DragState = { handle, primary, refs, frame: f, nodeType: info.nodeType, target, start, angle0: 0, s0: 1, u0: 0, hit0: null, pixel: this.gizmo.pixelSize };
-    if (handle === 'rotation' || handle === 'angle' || handle === 'roll') {
+    const axis = isArcHandle(handle) ? arcAxis(handle, f, this.app.store.get().gizmoSpace) : f.branchDir;
+    const d: DragState = { handle, primary, refs, frame: f, nodeType: info.nodeType, target, start, angle0: 0, s0: 1, u0: 0, hit0: null, pixel: this.gizmo.pixelSize, axis, azimuthSign: handle === 'rotation' ? azimuthSign(axis, f) : 1 };
+    if (handle === 'radius') {
+      const hit = rayPlane(ray, f.origin, f.branchDir);
+      if (!hit) return false;
+      d.s0 = Math.max(1e-6, len(sub(hit, f.origin)));
+    } else if (handle === 'rotation' || handle === 'angle' || handle === 'roll') {
       const af = this.gizmo.arcFrame(handle);
-      const axis = handle === 'rotation' ? f.parentAxis : handle === 'roll' ? f.branchDir : angleArcAxis(f);
       const hit = af ? rayPlane(ray, af.center, axis) : null;
       if (!af || !hit) return false;
       d.angle0 = planeAngle(hit, af.center, af.u, af.v);
@@ -291,7 +315,7 @@ export class NodeModeController {
       if (!ps || f.parentBranch < 0) return false;
       d.u0 = polylineUClosestToRay(ray, ps, f.parentBranch);
     } else if (handle === 'bend') {
-      const cam = this.viewport.camera.getWorldDirection(new Vector3());
+      const cam = this.viewport.camera.getWorldDirection(this.camDir);
       d.hit0 = rayPlane(ray, f.mid, [cam.x, cam.y, cam.z]);
       if (!d.hit0) return false;
     }
@@ -321,15 +345,21 @@ export class NodeModeController {
     };
     if (d.handle === 'rotation' || d.handle === 'angle' || d.handle === 'roll') {
       const af = this.gizmo.arcFrame(d.handle);
-      const axis = d.handle === 'rotation' ? f.parentAxis : d.handle === 'roll' ? f.branchDir : angleArcAxis(f);
-      const hit = af ? rayPlane(ray, af.center, axis) : null;
+      const hit = af ? rayPlane(ray, af.center, d.axis) : null;
       if (!af || !hit) return;
-      const delta = snap(wrapAngle(planeAngle(hit, af.center, af.u, af.v) - d.angle0) * DEG, 5, shift);
+      const delta = snap(wrapAngle(planeAngle(hit, af.center, af.u, af.v) - d.angle0) * DEG, 5, shift) * d.azimuthSign;
       if (d.target.kind === 'transform') {
         const field = d.target.field;
         writeTransform(field, (s) => (s[field] ?? 0) + delta);
       } else writeParam(d.target.id, delta);
       text = `${d.handle === 'rotation' ? 'Rotation' : d.handle === 'roll' ? 'Roll' : 'Angle'} ${delta >= 0 ? '+' : ''}${delta.toFixed(1)}°`;
+    } else if (d.handle === 'radius' && d.target.kind === 'transform') {
+      const hit = rayPlane(ray, f.origin, f.branchDir);
+      if (!hit) return;
+      const ratio = snap(len(sub(hit, f.origin)) / d.s0, 0.05, shift);
+      const field = d.target.field;
+      writeTransform(field, (st) => Math.min(20, Math.max(0.05, (st[field] ?? 1) * ratio)));
+      text = `Radius ×${ratio.toFixed(2)}`;
     } else if (d.handle === 'length' && d.target.kind === 'transform') {
       const s = Math.max(1e-4, lineParamClosestToRay(ray, f.origin, norm(sub(f.tip, f.origin))));
       const ratio = snap(s / d.s0, 0.05, shift);
@@ -344,7 +374,7 @@ export class NodeModeController {
       writeTransform(field, (st) => Math.min(1, Math.max(-1, (st[field] ?? 0) + du)));
       text = `Position ${du >= 0 ? '+' : ''}${du.toFixed(3)}`;
     } else if (d.handle === 'bend' && d.target.kind === 'param') {
-      const cam = this.viewport.camera.getWorldDirection(new Vector3());
+      const cam = this.viewport.camera.getWorldDirection(this.camDir);
       const hit = rayPlane(ray, f.mid, [cam.x, cam.y, cam.z]);
       if (!hit || !d.hit0) return;
       const dz = hit[2] - d.hit0[2];
@@ -352,16 +382,51 @@ export class NodeModeController {
       writeParam(d.target.id, delta);
       text = `${d.target.id} ${delta >= 0 ? '+' : ''}${delta.toFixed(2)}`;
     }
+    this.placeReadout(text, e);
+    this.viewport.requestRender();
+  }
+
+  /** Show `text` next to the cursor (drag readout and handle tooltip share one element). */
+  private placeReadout(text: string, e: PointerEvent): void {
     const [x, y] = this.local(e);
     this.readout.hidden = false;
     this.readout.textContent = text;
     this.readout.style.left = `${x + 16}px`;
     this.readout.style.top = `${y + 12}px`;
-    this.viewport.requestRender();
+  }
+
+  private showHandleTip(handle: HandleId | null, e: PointerEvent): void {
+    const p = handle ? this.primary() : null;
+    const info = p ? this.frameOf(p) : null;
+    if (!handle || !p || !info) {
+      this.readout.hidden = true;
+      return;
+    }
+    const target = resolveHandle(info.nodeType, handle, { rootLevel: info.frame.rootLevel, kind: info.kind });
+    this.placeReadout(handleTooltip(handle, target, info.frame, this.editor.get(p)), e);
+  }
+
+  /** Newest drag event of this frame (older ones are dropped); applied once per animation frame. */
+  private queueDrag(e: PointerEvent): void {
+    this.dragEvent = e;
+    if (this.dragRaf !== 0) return;
+    this.dragRaf = requestAnimationFrame(() => {
+      this.dragRaf = 0;
+      this.flushDrag();
+    });
+  }
+
+  private flushDrag(): void {
+    cancelAnimationFrame(this.dragRaf);
+    this.dragRaf = 0;
+    const e = this.dragEvent;
+    this.dragEvent = null;
+    if (e) this.dragTo(e);
   }
 
   private endDrag(): void {
     if (!this.drag) return;
+    this.flushDrag();
     this.drag = null;
     this.editor.commit();
     this.gizmo.setActive(null);
@@ -398,7 +463,7 @@ export class NodeModeController {
     if (!this.active) return;
     if (this.drag) {
       e.stopImmediatePropagation();
-      this.dragTo(e);
+      this.queueDrag(e);
       return;
     }
     if (this.marquee) {
@@ -420,6 +485,7 @@ export class NodeModeController {
     if (this.drag) {
       e.stopImmediatePropagation();
       if (this.surface.hasPointerCapture(e.pointerId)) this.surface.releasePointerCapture(e.pointerId);
+      this.dragEvent = e;
       this.endDrag();
       return;
     }
@@ -446,7 +512,10 @@ export class NodeModeController {
   };
 
   private readonly onLeave = (): void => {
-    if (this.active && !this.drag) this.app.store.set({ instanceHover: null });
+    if (this.active && !this.drag) {
+      this.app.store.set({ instanceHover: null });
+      this.readout.hidden = true;
+    }
   };
 
   private updateHover(): void {
@@ -455,6 +524,7 @@ export class NodeModeController {
     if (!e || !this.active || this.drag || this.marquee) return;
     const handle = this.hitHandle(e);
     this.gizmo.setHover(handle);
+    this.showHandleTip(handle, e);
     this.surface.style.cursor = handle ? 'pointer' : '';
     const hit = handle ? null : pickInstance(this.sources, this.rayOf(e), { pixelScale: this.pixelScale(), isNodeVisible: this.isVisible });
     const next: InstanceRef | null = hit ? { nodeId: hit.nodeId, key: hit.key } : null;
@@ -518,6 +588,7 @@ export class NodeModeController {
     this.surface.removeEventListener('pointerleave', this.onLeave);
     document.removeEventListener('keydown', this.onKey, true);
     cancelAnimationFrame(this.hoverRaf);
+    cancelAnimationFrame(this.dragRaf);
     this.unsubs.forEach((u) => u());
     this.marquee?.el.remove();
     this.readout.remove();

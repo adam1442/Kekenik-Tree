@@ -13,6 +13,9 @@ export interface Command {
 /** Toolbar Mode switch: global parameters, per-instance editing, hand-drawn (not available yet). */
 export type EditMode = 'generator' | 'node' | 'freehand';
 
+/** Frame the Node mode gizmo is drawn in: the instance's own frame, or the scene axes. */
+export type GizmoSpace = 'local' | 'world';
+
 /**
  * Viewport view modes. `skeleton` = generation-coloured skeleton lines, `points` = round constant-size vertices and
  * skeleton samples, `normals` = shaded surface + vertex-normal lines, `normalColors` = normal-as-colour shading,
@@ -42,6 +45,12 @@ export const VIEW_MODE_LABELS: Record<ViewMode, string> = {
 };
 
 export const VIEW_MODES: readonly ViewMode[] = ['shaded', 'wireframe', 'shadedWire', 'flat', 'skeleton', 'points', 'normals', 'uv', 'vertexColor', 'normalColors', 'ao', 'windWeights', 'alpha', 'vertexColorR', 'vertexColorG', 'vertexColorB', 'lightmapDensity'];
+
+/** Button of a status-bar toast. */
+export interface MessageAction {
+  label: string;
+  run(): void;
+}
 
 export interface DocumentInfo {
   id: string;
@@ -77,6 +86,8 @@ export interface AppState {
   viewMode: ViewMode;
   showGrid: boolean;
   showAxes: boolean;
+  /** Node mode gizmo space (Gizmo popover). */
+  gizmoSpace: GizmoSpace;
   showStats: boolean;
   showGround: boolean;
   showHuman: boolean;
@@ -89,6 +100,8 @@ export interface AppState {
   stats: FrameStats;
   /** Transient status-bar message. */
   message: string;
+  /** Optional button shown next to `message` (for example "Undo"); cleared with the message. */
+  messageAction: MessageAction | null;
   /** The evaluation engine is currently computing (status bar progress). */
   evaluating: boolean;
   /** 0..1 progress of the running evaluation pass. */

@@ -28,6 +28,7 @@ import { installPresetDrop } from '@/ui/panels/libraryPanel';
 import { setApp, type AppContext, type AppEvents } from './context';
 import { loadCurrentLayout, saveCurrentLayout } from './layoutStore';
 import { buildTopMenus } from './menus';
+import { registerEditModeCommands } from './editModes';
 import { attachShortcuts } from './shortcuts';
 import { activeDocument, createAppStore } from './state';
 
@@ -68,10 +69,10 @@ export function bootstrap(root: HTMLElement): () => void {
     dialogLayer,
     dock: null,
     viewport: null,
-    notify: (message) => {
-      store.set({ message });
+    notify: (message, action) => {
+      store.set({ message, messageAction: action ?? null });
       window.clearTimeout(messageTimer);
-      messageTimer = window.setTimeout(() => store.set({ message: '' }), 4000);
+      messageTimer = window.setTimeout(() => store.set({ message: '', messageAction: null }), action ? 8000 : 4000);
     },
   };
   setApp(app);
@@ -106,6 +107,7 @@ export function bootstrap(root: HTMLElement): () => void {
     if (s.activeDocumentId !== prev.activeDocumentId || s.dirty !== prev.dirty) syncTitle();
   });
   const detachShortcuts = attachShortcuts(commands);
+  const detachEditModeKeys = registerEditModeCommands(app);
   const guard = (e: BeforeUnloadEvent): void => {
     if (!project.hasUnsavedChanges()) return;
     e.preventDefault();
@@ -140,6 +142,7 @@ export function bootstrap(root: HTMLElement): () => void {
     engine.dispose();
     graph.dispose();
     detachShortcuts();
+    detachEditModeKeys();
     closeActiveMenu();
     status.dispose();
     dock.dispose();

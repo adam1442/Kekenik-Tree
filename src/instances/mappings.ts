@@ -1,7 +1,9 @@
 import { InstanceKind, type InstanceKindValue, type TransformField } from './types';
 
-/** Gizmo handles of Node mode. */
-export type HandleId = 'position' | 'rotation' | 'angle' | 'roll' | 'length' | 'radius' | 'bend';
+/** Gizmo handles of Node mode, in drawing / hit-test order. */
+export const HANDLE_IDS = ['position', 'rotation', 'angle', 'roll', 'length', 'radius', 'bend'] as const;
+
+export type HandleId = (typeof HANDLE_IDS)[number];
 
 /** What a handle edits: a placement-transform field or a ParamDef (offset mode). */
 export type HandleTarget =

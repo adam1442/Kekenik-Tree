@@ -1,3 +1,4 @@
+import { EDIT_MODE_FEATURES } from '@/app/editModes';
 import { commandItem } from '@/app/menus';
 import { getSeason, getSeasonFlag, setSeason, setSeasonFlag } from '@/app/seasonControl';
 import { setWindParam } from '@/app/windControl';
@@ -60,8 +61,8 @@ export function buildViewportToolbar(app: AppContext, ctx: PanelContext): HTMLEl
   const seg = h('div', 'kt-tb-seg');
   const modeSpecs: [string, string, string][] = [
     ['leafCircle', 'Generator', 'Generator mode: edit the global parameters of the selected node'],
-    ['nodes', 'Node', 'Node mode: click one branch / trunk / spine and edit only that instance (Esc clears, Up parent, Down children, H hide, Del prune, Alt+drag marquee)'],
-    ['brush', 'Freehand', `Freehand: ${NA}`],
+    ['nodes', 'Node', 'Node mode: click one branch / trunk / spine and edit only that instance (Esc clears, Up parent, Down children, H hide, Del delete, Alt+drag marquee). Tab cycles the modes'],
+    ['brush', 'Freehand', EDIT_MODE_FEATURES.freehandEnabled ? 'Freehand mode: edit the geometry directly' : `Freehand: ${NA}`],
   ];
   modeSpecs.forEach(([ic, label, title], i) => {
     const id = EDIT_MODES[i] as EditMode;
@@ -69,7 +70,7 @@ export function buildViewportToolbar(app: AppContext, ctx: PanelContext): HTMLEl
     b.type = 'button';
     b.title = title;
     b.setAttribute('aria-label', `${label} mode`);
-    if (id === 'freehand') b.disabled = true;
+    if (id === 'freehand' && !EDIT_MODE_FEATURES.freehandEnabled) b.disabled = true;
     else b.addEventListener('click', () => store.set({ editMode: id }));
     seg.append(b);
   });
@@ -262,7 +263,7 @@ export function buildViewportToolbar(app: AppContext, ctx: PanelContext): HTMLEl
       body.append(
         popToggle('Axis gizmo', () => store.get().showAxes, (v) => store.set({ showAxes: v })),
         popToggle('Spines on top', () => store.get().spinesOnTop, (v) => store.set({ spinesOnTop: v })),
-        popToggle('Local space', () => false, () => undefined, NA),
+        popToggle('Local space (off = World)', () => store.get().gizmoSpace === 'local', (v) => store.set({ gizmoSpace: v ? 'local' : 'world' })),
         popNote('Wind arrow, force handles and the Tree disc handle follow their own nodes / the Wind popover.'),
       );
     }),

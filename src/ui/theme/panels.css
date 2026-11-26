@@ -1697,6 +1697,9 @@
 .kt-prop-nodebar button.active { background: var(--kt-gizmo-orange); color: var(--kt-gizmo-ink); }
 .kt-prop-nodebar .kt-orphans { color: var(--kt-orphan); }
 .kt-param-item.kt-overridden { box-shadow: inset 3px 0 0 var(--kt-gizmo-orange); background: color-mix(in srgb, var(--kt-gizmo-orange) 10%, transparent); }
+/* Node mode: property names are orange (the values are offsets added to the generator result). */
+.kt-props.kt-offset-mode .kt-row-label,
+.kt-props.kt-offset-mode .kt-row-label-text { color: var(--kt-gizmo-orange); }
 .kt-ovr-reset {
   margin-left: 4px;
   padding: 0 5px;

@@ -1,9 +1,11 @@
 import type { NodeParams, ParamState } from '@/contracts/params';
+import { addCurves, deserializeCurve, flatCurve, isZeroCurve, type Curve } from '@/core/curve';
 import { InstanceKind, type InstanceKindValue, type InstanceKey, type InstanceOverride, InstanceTable, InstanceTransform, OverrideParam, OverrideScalar, TransformField } from './types';
 
 /** Reserved param id that stores a node's overrides (a JSON string, so graph / project serialisation is unchanged). */
 export const OVERRIDES_PARAM_ID = '__overrides';
-export const OVERRIDES_VERSION = 1;
+/** 2 = `OverrideParam.curveOffset` and offset semantics for numeric parameters (v1 payloads load unchanged). */
+export const OVERRIDES_VERSION = 2;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -23,7 +25,15 @@ function parseParam(raw: unknown): OverrideParam | null {
   if (typeof value !== 'number' && typeof value !== 'boolean' && typeof value !== 'string') return null;
   if (typeof value === 'number' && !Number.isFinite(value)) return null;
   if (mode !== 'set' && typeof value !== 'number') return null;
-  return { mode, value };
+  const curveOffset = raw.curveOffset === undefined ? null : deserializeCurve(JSON.stringify(raw.curveOffset));
+  return curveOffset ? { mode, value, curveOffset } : { mode, value };
+}
+
+const isCurveValue = (v: unknown): v is Curve => isRecord(v) && Array.isArray(v.points);
+
+/** An offset that changes nothing (value 0, no non-zero curve offset): the parameter is not edited. */
+function isNeutralParam(p: OverrideParam): boolean {
+  return p.mode === 'offset' && p.value === 0 && (p.curveOffset === undefined || isZeroCurve(p.curveOffset));
 }
 
 function parseTransform(raw: unknown): InstanceTransform | undefined {
@@ -112,6 +122,10 @@ export function normaliseOverride(o: InstanceOverride): InstanceOverride | null 
     if (Object.keys(t).length > 0) next.transform = t;
     else delete next.transform;
   }
+  for (const [id, p] of Object.entries(next.params)) {
+    if (isNeutralParam(p)) delete next.params[id];
+    else if (p.curveOffset && isZeroCurve(p.curveOffset)) next.params[id] = { mode: p.mode, value: p.value };
+  }
   if (next.hidden !== true) delete next.hidden;
   if (next.pruned !== true) delete next.pruned;
   return isEmptyOverride(next) ? null : next;
@@ -137,7 +151,12 @@ export function applyOverrideValue(base: OverrideScalar, p: OverrideParam): Over
   return p.value;
 }
 
-/** Copy of `params` with the overridden values applied (only changed entries are cloned). */
+/**
+ * Copy of `params` with the overridden values applied (only changed entries are cloned). Offsets are added to the
+ * generator value; a curve offset is added to the generator's curve (a curve parameter's value, or the profile curve
+ * of a numeric parameter, which counts as a flat 1 when the generator has none). Legacy `set` / `scale` overrides drop
+ * the profile curve as before; offsets keep it.
+ */
 export function applyParamOverrides(params: NodeParams, over: Readonly<Record<string, OverrideParam>>): NodeParams {
   const ids = Object.keys(over);
   if (ids.length === 0) return params;
@@ -146,8 +165,14 @@ export function applyParamOverrides(params: NodeParams, over: Readonly<Record<st
     const p = over[id] as OverrideParam;
     const state = params[id];
     const base = state?.value;
+    if (p.curveOffset && isCurveValue(base)) {
+      out[id] = { ...state, value: addCurves(base, p.curveOffset) };
+      continue;
+    }
     const baseScalar: OverrideScalar = typeof base === 'number' || typeof base === 'boolean' || typeof base === 'string' ? base : 0;
-    out[id] = { ...(state ?? { value: null }), value: applyOverrideValue(baseScalar, p), curve: null };
+    const keepCurve = p.mode === 'offset' || p.curveOffset !== undefined;
+    const curve = p.curveOffset ? addCurves(state?.curve ?? flatCurve(1), p.curveOffset) : keepCurve ? (state?.curve ?? null) : null;
+    out[id] = { ...(state ?? { value: null }), value: applyOverrideValue(baseScalar, p), curve };
   }
   return out;
 }

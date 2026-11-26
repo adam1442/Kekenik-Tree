@@ -2,22 +2,30 @@ import type { AppContext } from '@/app/context';
 import type { ParamDef, ParamState } from '@/contracts/params';
 import type { GraphNode } from '@/graph/model/types';
 import { OverrideEditor } from '@/instances/editor';
+import { displayParamState, offsetDef, overrideFromEdit } from '@/instances/offsets';
 import { applyParamOverrides, resolveOverrides } from '@/instances/overrides';
-import type { InstanceOverride, InstanceRef, OverrideScalar } from '@/instances/types';
+import type { InstanceOverride, InstanceRef } from '@/instances/types';
 
 /**
- * Node-mode view of the Properties inspector: with instances selected, the shown values are the node's params with the
- * instance's overrides applied, edits become `set` overrides of those instances (never touch the procedural params),
- * overridden rows are flagged and can be reset one by one.
+ * Node-mode view of the Properties inspector. Rows show OFFSETS (0 for an untouched instance; several selected
+ * instances with different offsets show the mixed marker) and edits become offsets of every selected instance, added to
+ * the generator result (never touching the procedural params). `effective` is the node with the primary instance's
+ * overrides applied: it only drives visibility conditions and the header. Edited rows are flagged and reset one by one.
  */
 export interface NodeModeView {
   nodeId: string;
   refs: InstanceRef[];
   /** The node with the primary instance's overrides applied (what the rows display). */
   effective(node: GraphNode): GraphNode;
+  /** Row definition in offset mode (symmetric range, default 0). */
+  displayDef(def: ParamDef): ParamDef;
+  /** One displayed state per selected instance (feed `computeMixedParamState`). */
+  states(def: ParamDef, node: GraphNode): ParamState[];
+  /** True when any selected instance overrides the parameter. */
   overridden(paramId: string): boolean;
   apply(def: ParamDef, patch: Partial<ParamState>, merge: boolean): void;
   reset(paramId: string): void;
+  /** Reset node: remove every edit of the selected instances. */
   clearAll(): void;
   overrideCount(): number;
   orphanCount(): number;
@@ -41,14 +49,16 @@ export function getNodeModeView(app: AppContext, editor: OverrideEditor): NodeMo
       const o = override();
       return o && Object.keys(o.params).length > 0 ? { ...node, params: applyParamOverrides(node.params, o.params) } : node;
     },
-    overridden: (id) => override()?.params[id] !== undefined,
+    displayDef: offsetDef,
+    states: (def, node) => refs.map((r) => displayParamState(def, node.params[def.id], editor.get(r)?.params[def.id])),
+    overridden: (id) => refs.some((r) => editor.get(r)?.params[id] !== undefined),
     apply(def, patch, merge) {
-      const v = patch.value;
-      if (v === undefined || (typeof v !== 'number' && typeof v !== 'boolean' && typeof v !== 'string')) {
-        app.notify('Only plain values (numbers, switches, lists of options) can be overridden per instance.');
+      const entry = overrideFromEdit(def, patch);
+      if (!entry) {
+        app.notify('Only numbers, curves, switches and lists of options can be edited per node.');
         return;
       }
-      editor.setParam(refs, def.id, 'set', () => v as OverrideScalar, merge);
+      editor.setParamEntry(refs, def.id, entry, merge);
     },
     reset: (id) => editor.resetParam(refs, id),
     clearAll: () => editor.clear(nodeId, refs.map((r) => r.key)),
