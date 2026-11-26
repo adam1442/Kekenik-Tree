@@ -6,6 +6,7 @@ import { InstanceScope } from '@/instances/scope';
 import { atSite, sampleVariance } from '@/graph/engine/seeds';
 import { emitStructureOutput, extractParentSkeleton, extractParentTable, isGeneratorActive, MAX_BRANCHES_PER_NODE } from './common';
 import { createInstanceConfigResolver } from './instanceSupport';
+import { tiltContinuation } from './pieceSupport';
 import { generateChildPlacements } from './distribution';
 import { createGenerationEnv, sampledSink } from './generationEnv';
 import {
@@ -51,7 +52,7 @@ export function evaluateTrunk(ctx: NodeContext, inputs: NodeInputs, params: Node
 
       for (const pl of placements) {
         const childRng = atSite(branchRng.fork(`tc:${pl.slotIndex}`), pl.u, pb.id, ctx.seed);
-        const inst = scope.spawn({ parentBranch: pb.id, index: pl.slotIndex, baseU: pl.u }, builder);
+        const inst = scope.spawn({ parentBranch: pb.id, index: pl.slotIndex, baseU: pl.u, extension: pl.isExtension }, builder);
         if (inst.pruned) continue;
         const icfg = cfgFor(inst);
         const u = pl.isExtension ? pl.u : clamp(pl.u + inst.positionOffset, 0, 1);
@@ -60,16 +61,18 @@ export function evaluateTrunk(ctx: NodeContext, inputs: NodeInputs, params: Node
           ? 0
           : deg2rad(sampleVariance(childRng.fork('spr'), icfg.spreadDeg, icfg.spreadVar));
         const pitchRad = deg2rad(sampleVariance(childRng.fork('pit'), icfg.pitchDeg, icfg.pitchVar));
-        const frame = buildChildInitialFrame(
+        const placed = buildChildInitialFrame(
           { tangent: sample.tangent, normal: sample.normal, binormal: sample.binormal },
           {
-            azimuthRad: pl.azimuthRad + inst.rotationOffsetRad,
+            azimuthRad: pl.azimuthRad + (pl.isExtension ? 0 : inst.rotationOffsetRad),
             spreadRad,
             pitchRad,
             rollRad: deg2rad(icfg.spineRollDeg + inst.rollOffsetDeg),
             alignment: icfg.alignment,
           },
         );
+        // A continuation has no azimuth around its parent: the rotation edit tilts its start direction
+        const frame = pl.isExtension ? tiltContinuation(placed, inst.rotationOffsetRad) : placed;
         const trunkSink = sampledSink(params, childRng);
         total += growSpineIntoBuilder(
           icfg,
@@ -88,6 +91,7 @@ export function evaluateTrunk(ctx: NodeContext, inputs: NodeInputs, params: Node
             lengthScale: inst.lengthScale,
             radiusScale: inst.radiusScale,
             notes,
+            pieces: { scope, owner: inst },
           },
           childRng,
           builder,

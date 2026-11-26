@@ -8,6 +8,7 @@ import { alignedNormal, randomUpRoll, startAngleFromDegrees, unifiedStartRoll } 
 import { InstanceScope, type InstanceHandle } from '@/instances/scope';
 import { emitStructureOutput, extractParentSkeleton, extractParentSkin, extractParentTable, isGeneratorActive, MAX_BRANCHES_PER_NODE } from './common';
 import { createInstanceConfigResolver } from './instanceSupport';
+import { tiltContinuation } from './pieceSupport';
 import { generateChildPlacements } from './distribution';
 import { createGenerationEnv, sampledSink } from './generationEnv';
 import {
@@ -112,7 +113,7 @@ function growOneLevel(
       // The second extension of a virtual split is the other half of the first one's fork
       if (pairMode && extIndex > 0) continue;
       const childRng = atSite(branchRng.fork(`ch:${pl.slotIndex}`), pl.u, pb.id, ctx.seed);
-      const inst = scope.spawn({ parentBranch: pb.id, index: pl.slotIndex, level: levelIndex, baseU: pl.u }, builder);
+      const inst = scope.spawn({ parentBranch: pb.id, index: pl.slotIndex, level: levelIndex, baseU: pl.u, extension: pl.isExtension }, builder);
       if (inst.pruned) continue;
       const icfg = cfgFor(inst);
       const u = pl.isExtension ? pl.u : clamp(pl.u + inst.positionOffset, 0, 1);
@@ -134,7 +135,7 @@ function growOneLevel(
       const start = buildChildInitialFrame(
         { tangent: sample.tangent, normal: sample.normal, binormal: sample.binormal },
         {
-          azimuthRad: pl.azimuthRad + inst.rotationOffsetRad,
+          azimuthRad: pl.azimuthRad + (pl.isExtension ? 0 : inst.rotationOffsetRad),
           spreadRad: startAngleFromDegrees(spreadDeg),
           startRollRad: deg2rad(startRollDeg),
           pitchRad: deg2rad(pitchDeg),
@@ -151,7 +152,8 @@ function growOneLevel(
         const bottom = u < 0.5;
         const t: Vec3 = bottom ? [-sample.tangent[0], -sample.tangent[1], -sample.tangent[2]] : sample.tangent;
         const n = orthonormalNormal(t, sample.normal);
-        frame = { tangent: t, normal: n, binormal: v3Norm(v3Cross(t, n), [0, 1, 0]) };
+        // A continuation has no azimuth around its parent: the rotation edit tilts its start direction
+        frame = tiltContinuation({ tangent: t, normal: n, binormal: v3Norm(v3Cross(t, n), [0, 1, 0]) }, inst.rotationOffsetRad);
       }
 
       let origin: Vec3 = sample.position;
@@ -206,6 +208,7 @@ function growOneLevel(
           parentLengthSegments: Math.max(0, pb.count - 1),
           parentRadialSegments: endRingSides(parentSk.attributes.get('radialSides')?.[pb.start] ?? 0, isHalf),
           notes,
+          pieces: { scope, owner: inst },
         },
         childRng,
         builder,

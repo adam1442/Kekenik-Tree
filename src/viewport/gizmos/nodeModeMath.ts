@@ -154,6 +154,14 @@ export function planeBasis(axis: V3, ref: V3): { u: V3; v: V3 } {
   return { u, v: norm(cross(axis, u)) };
 }
 
+/**
+ * Normal of the plane the Angle arc lies in (parent axis -> branch). A continuation runs along its parent's axis, so the
+ * plane is undefined: any perpendicular then serves, which lets the arc still be dragged to tilt it.
+ */
+export function angleArcAxis(f: Pick<InstanceFrame, 'parentAxis' | 'branchDir'>): V3 {
+  return norm(cross(f.parentAxis, f.branchDir), planeBasis(f.parentAxis, f.branchDir).v);
+}
+
 /** Snap `v` to multiples of `step` when `on`. */
 export function snap(v: number, step: number, on: boolean): number {
   return on ? Math.round(v / step) * step : v;

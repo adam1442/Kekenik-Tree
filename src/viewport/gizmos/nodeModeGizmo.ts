@@ -5,7 +5,7 @@ import type { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import type { HandleId } from '@/instances/mappings';
 import { createThickMaterial, ThickSegment } from '../thickLines';
 import type { Viewport } from '../viewport';
-import { add, cross, norm, planeBasis, scale, sub, type InstanceFrame, type V3 } from './nodeModeMath';
+import { add, angleArcAxis, cross, norm, planeBasis, scale, sub, type InstanceFrame, type V3 } from './nodeModeMath';
 
 export const GIZMO_ORANGE = 0xffa91f;
 export const GIZMO_KNOB = 0xffc94d;
@@ -115,7 +115,7 @@ export class NodeModeGizmo {
     const defs: ArcDef[] = [];
     if (enabled.has('rotation')) defs.push({ id: 'rotation', center: [0, 0, 0], u: rot.u, v: rot.v, radius: ARC_PX.rotation, at: 0, span: ARC_SPAN.rotation });
     if (enabled.has('angle')) {
-      const normal = norm(cross(frame.parentAxis, frame.branchDir), rot.v);
+      const normal = angleArcAxis(frame);
       const u = frame.parentAxis;
       const v = norm(cross(normal, u));
       defs.push({ id: 'angle', center: [0, 0, 0], u, v, radius: ARC_PX.angle, at: (frame.spreadDeg * Math.PI) / 180, span: ARC_SPAN.angle });

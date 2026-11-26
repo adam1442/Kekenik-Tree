@@ -1,8 +1,8 @@
 import type { NodeParams } from '@/contracts/params';
 import type { Skeleton } from '@/contracts/skeleton';
-import { hashParts, instanceKey } from './keys';
+import { hashParts, instanceKey, pieceKey } from './keys';
 import { applyParamOverrides, readOverrides } from './overrides';
-import { FLAG_HIDDEN, type InstanceKey, type InstanceOverride, type InstanceTable } from './types';
+import { FLAG_HIDDEN, FLAG_PRUNED, InstanceKind, type InstanceKey, type InstanceKindValue, type InstanceOverride, type InstanceTable } from './types';
 
 /** The two counters of a skeleton builder that the scope needs (StructureSkeletonBuilder satisfies it). */
 export interface BuilderCounters {
@@ -19,29 +19,45 @@ export interface SpawnArgs {
   level?: number;
   /** Procedural position along the parent (0..1) before overrides. */
   baseU?: number;
+  /** The spawn continues an open end of the parent (Extend parent): an {@link InstanceKind.Extension}. */
+  extension?: boolean;
 }
+
+/** Piece kinds a growing spine can register itself. */
+export type PieceKind = typeof InstanceKind.Half | typeof InstanceKind.Extension;
 
 /** What a generator needs to know about the instance it is about to grow. */
 export interface InstanceHandle {
   readonly key: InstanceKey;
   readonly parentKey: InstanceKey;
+  /** Key the row had as parent before halves had rows of their own (see {@link InstanceTable.ownerKey}). */
+  readonly ownerKey: InstanceKey;
+  readonly kind: InstanceKindValue;
   readonly index: number;
   readonly level: number;
   readonly parentRow: number;
   readonly parentBranch: number;
   readonly baseU: number;
   readonly override: InstanceOverride | null;
+  /** Pruned by its own override or because an ancestor piece is pruned. */
   readonly pruned: boolean;
   readonly hidden: boolean;
   /** Node params with the instance's param overrides applied (same object when there are none). */
   readonly params: NodeParams;
   readonly positionOffset: number;
+  readonly rotationOffsetDeg: number;
   readonly rotationOffsetRad: number;
   readonly rollOffsetDeg: number;
   readonly lengthScale: number;
   readonly radiusScale: number;
   branchStart: number;
   pointStart: number;
+}
+
+/** Hands a growing spine the scope and its own handle, so that it can register the halves / extensions it creates. */
+export interface PieceHost {
+  readonly scope: InstanceScope;
+  readonly owner: InstanceHandle;
 }
 
 interface Record_ {
@@ -52,6 +68,16 @@ interface Record_ {
 
 const DEG = Math.PI / 180;
 
+interface HandleSeed {
+  key: InstanceKey;
+  parentKey: InstanceKey;
+  ownerKey: InstanceKey;
+  kind: InstanceKindValue;
+  args: SpawnArgs;
+  parentRow: number;
+  parentPruned: boolean;
+}
+
 /**
  * Per-evaluation bookkeeping of the instances a generator spawns: derives stable keys, looks up overrides and records
  * the compact `InstanceTable`. Pure (no three.js, no DOM). One scope per `evaluate()` call.
@@ -60,7 +86,7 @@ export class InstanceScope {
   private readonly overrides = new Map<number, InstanceOverride>();
   private readonly records: Record_[] = [];
   private readonly prunedKeys: number[] = [];
-  /** level -> (branch id inside that level) -> record row. */
+  /** level -> (branch id inside that level) -> record row (the innermost record that owns the branch). */
   private readonly levelBranchRow = new Map<number, Map<number, number>>();
   private readonly paramsCache = new Map<string, NodeParams>();
 
@@ -81,16 +107,47 @@ export class InstanceScope {
     const level = args.level ?? 0;
     let parentRow = -1;
     let parentKey = 0;
+    let parentKind: InstanceKindValue = InstanceKind.Ordinary;
+    let parentOwner = 0;
+    let parentPruned = false;
     if (level > 0) {
       parentRow = this.levelBranchRow.get(level - 1)?.get(args.parentBranch) ?? -1;
-      parentKey = parentRow >= 0 ? ((this.records[parentRow] as Record_).handle.key as number) : hashParts('lvl', level, args.parentBranch);
+      const parent = parentRow >= 0 ? (this.records[parentRow] as Record_).handle : null;
+      parentKey = parent ? parent.key : hashParts('lvl', level, args.parentBranch);
+      parentKind = parent?.kind ?? InstanceKind.Ordinary;
+      parentOwner = parent?.ownerKey ?? parentKey;
+      parentPruned = parent?.pruned === true;
     } else if (args.parentBranch >= 0) {
       const t = this.parentTable;
       parentRow = t ? (t.branchToInstance[args.parentBranch] ?? -1) : -1;
       parentKey = t && parentRow >= 0 ? (t.key[parentRow] as number) : hashParts('branch', args.parentBranch);
+      parentKind = t && parentRow >= 0 ? (t.kind[parentRow] as InstanceKindValue) : InstanceKind.Ordinary;
+      parentOwner = t && parentRow >= 0 ? (t.ownerKey[parentRow] as number) : parentKey;
+      parentPruned = t !== null && parentRow >= 0 && ((t.flags[parentRow] as number) & FLAG_PRUNED) !== 0;
     }
-    const key = instanceKey(this.nodeId, parentKey, args.index, level);
-    const override = this.overrides.get(key) ?? null;
+    const kind = args.extension === true ? InstanceKind.Extension : InstanceKind.Ordinary;
+    // An extension of a half hangs on a half (two halves share slot numbers): its key names that half. Any other
+    // extension keeps the key it always had, so stored overrides still match.
+    const onHalf = kind === InstanceKind.Extension && parentKind === InstanceKind.Half;
+    const key = onHalf ? pieceKey(this.nodeId, parentKey, kind, args.index, level) : instanceKey(this.nodeId, parentKey, args.index, level);
+    return this.makeHandle({ key, parentKey, ownerKey: onHalf ? parentOwner : parentKey, kind, args, parentRow, parentPruned }, builder);
+  }
+
+  /**
+   * Register a piece of `parent` that the spine being grown creates itself: one split half (`slot` = side 1 / 2) or the
+   * continuation of a half inside the same call (virtual split). The caller sets `branchStart` / `pointStart` right
+   * before it adds the piece's first branch and calls {@link finish} once the piece is complete.
+   */
+  spawnPiece(parent: InstanceHandle, kind: PieceKind, slot: number, builder: BuilderCounters): InstanceHandle {
+    const key = pieceKey(this.nodeId, parent.key, kind, slot, parent.level);
+    const ownerKey = kind === InstanceKind.Half ? parent.key : parent.ownerKey;
+    const args: SpawnArgs = { parentBranch: parent.branchStart, index: slot, level: parent.level, ...(kind === InstanceKind.Extension ? { extension: true } : {}) };
+    return this.makeHandle({ key, parentKey: parent.key, ownerKey, kind, args, parentRow: -1, parentPruned: parent.pruned }, builder);
+  }
+
+  private makeHandle(seed: HandleSeed, builder: BuilderCounters): InstanceHandle {
+    const { args } = seed;
+    const override = this.overrides.get(seed.key) ?? null;
     const t = override?.transform;
     let params = this.params;
     if (override && Object.keys(override.params).length > 0) {
@@ -103,18 +160,21 @@ export class InstanceScope {
       params = cached;
     }
     const handle: InstanceHandle = {
-      key,
-      parentKey,
+      key: seed.key,
+      parentKey: seed.parentKey,
+      ownerKey: seed.ownerKey,
+      kind: seed.kind,
       index: args.index,
-      level,
-      parentRow,
+      level: args.level ?? 0,
+      parentRow: seed.parentRow,
       parentBranch: args.parentBranch,
       baseU: args.baseU ?? 0,
       override,
-      pruned: override?.pruned === true,
+      pruned: seed.parentPruned || override?.pruned === true,
       hidden: override?.hidden === true,
       params,
       positionOffset: t?.positionAlongParent ?? 0,
+      rotationOffsetDeg: t?.rotation ?? 0,
       rotationOffsetRad: (t?.rotation ?? 0) * DEG,
       rollOffsetDeg: t?.roll ?? 0,
       lengthScale: t?.lengthScale ?? 1,
@@ -122,7 +182,7 @@ export class InstanceScope {
       branchStart: builder.branchCount,
       pointStart: builder.pointCount,
     };
-    if (handle.pruned) this.prunedKeys.push(key);
+    if (handle.pruned) this.prunedKeys.push(seed.key);
     return handle;
   }
 
@@ -137,7 +197,8 @@ export class InstanceScope {
       map = new Map();
       this.levelBranchRow.set(handle.level, map);
     }
-    for (let b = 0; b < branchCount; b++) map.set(handle.branchStart + b, row);
+    // Pieces finish before the instance that contains them: the first writer is the innermost owner.
+    for (let b = 0; b < branchCount; b++) if (!map.has(handle.branchStart + b)) map.set(handle.branchStart + b, row);
   }
 
   /**
@@ -152,11 +213,15 @@ export class InstanceScope {
       branchOff.push((branchOff[branchOff.length - 1] as number) + l.branches);
       pointOff.push((pointOff[pointOff.length - 1] as number) + l.points);
     }
+    const rowOfKey = new Map<number, number>();
+    for (let i = 0; i < n; i++) rowOfKey.set((this.records[i] as Record_).handle.key, i);
     const table: InstanceTable = {
       nodeId: this.nodeId,
       count: n,
       key: new Uint32Array(n),
       parentKey: new Uint32Array(n),
+      kind: new Uint8Array(n),
+      ownerKey: new Uint32Array(n),
       index: new Int32Array(n),
       parentInstance: new Int32Array(n),
       parentBranch: new Int32Array(n),
@@ -176,19 +241,23 @@ export class InstanceScope {
       const h = r.handle;
       table.key[i] = h.key;
       table.parentKey[i] = h.parentKey;
+      table.kind[i] = h.kind;
+      table.ownerKey[i] = h.ownerKey;
       table.index[i] = h.index;
-      table.parentInstance[i] = h.parentRow;
+      // A piece's parent lives in this very table (halves, pair extensions), an ordinary row's in the parent node's.
+      table.parentInstance[i] = h.parentRow >= 0 ? h.parentRow : (rowOfKey.get(h.parentKey) ?? -1);
       table.parentBranch[i] = h.parentBranch;
       table.branchStart[i] = h.branchStart + (branchOff[h.level] ?? 0);
       table.branchCount[i] = r.branchCount;
       table.pointStart[i] = h.pointStart + (pointOff[h.level] ?? 0);
       table.pointCount[i] = r.pointCount;
       table.baseU[i] = h.baseU;
-      table.flags[i] = h.hidden ? FLAG_HIDDEN : 0;
+      table.flags[i] = (h.hidden ? FLAG_HIDDEN : 0) | (h.pruned ? FLAG_PRUNED : 0);
       totalBranches = Math.max(totalBranches, (table.branchStart[i] as number) + r.branchCount);
     }
+    // Inner pieces were recorded first: walk backwards so that they overwrite the instance that contains them.
     const map = new Int32Array(totalBranches).fill(-1);
-    for (let i = 0; i < n; i++) {
+    for (let i = n - 1; i >= 0; i--) {
       const s = table.branchStart[i] as number;
       for (let b = 0; b < (table.branchCount[i] as number); b++) map[s + b] = i;
     }

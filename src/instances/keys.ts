@@ -27,3 +27,12 @@ export function hashParts(...parts: readonly (string | number)[]): number {
 export function instanceKey(nodeId: string, parentKey: InstanceKey, indexInParent: number, subSeed = 0): InstanceKey {
   return hashParts(nodeId, parentKey, indexInParent, subSeed);
 }
+
+/**
+ * Stable key of a piece of an instance: one split half (`slot` = side 1 / 2) or one extension that continues a half.
+ * `kind` separates the pieces of one parent from each other and from its ordinary children. Independent of any
+ * parameter value, like {@link instanceKey}.
+ */
+export function pieceKey(nodeId: string, parentKey: InstanceKey, kind: number, slot: number, subSeed = 0): InstanceKey {
+  return hashParts(nodeId, parentKey, slot, subSeed, 'piece', kind);
+}

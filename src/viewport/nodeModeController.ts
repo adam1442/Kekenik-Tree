@@ -3,12 +3,12 @@ import type { AppContext } from '@/app/context';
 import type { SceneModel } from '@/contracts/engine';
 import { OverrideEditor } from '@/instances/editor';
 import { resolveHandle, type HandleId, type HandleTarget } from '@/instances/mappings';
-import { sameInstance, type InstanceRef, type InstanceTransform } from '@/instances/types';
+import { sameInstance, type InstanceKindValue, type InstanceRef, type InstanceTransform } from '@/instances/types';
 import type { Skeleton } from '@/contracts/skeleton';
 import { NodeModeGizmo, type ArcId } from './gizmos/nodeModeGizmo';
 import {
+  angleArcAxis,
   computeInstanceFrame,
-  cross,
   lineParamClosestToRay,
   norm,
   planeAngle,
@@ -188,7 +188,7 @@ export class NodeModeController {
     return edge ? (this.scene?.skeletons.find((s) => s.nodeId === edge.from.nodeId)?.skeleton ?? null) : null;
   }
 
-  private frameOf(ref: InstanceRef): { frame: InstanceFrame; nodeType: string } | null {
+  private frameOf(ref: InstanceRef): { frame: InstanceFrame; nodeType: string; kind: InstanceKindValue } | null {
     const src = this.sources.find((s) => s.nodeId === ref.nodeId);
     const node = this.app.graph.model.getNode(ref.nodeId);
     if (!src || !node) return null;
@@ -196,14 +196,14 @@ export class NodeModeController {
     if (row < 0) return null;
     const parent = this.parentSkeleton(ref.nodeId);
     const frame = computeInstanceFrame(src.skeleton, src.table, row, parent ? [parent, src.skeleton] : [src.skeleton]);
-    return frame ? { frame, nodeType: node.type } : null;
+    return frame ? { frame, nodeType: node.type, kind: src.table.kind[row] as InstanceKindValue } : null;
   }
 
-  private enabledHandles(frame: InstanceFrame, nodeType: string): Set<HandleId> {
+  private enabledHandles(frame: InstanceFrame, nodeType: string, kind: InstanceKindValue): Set<HandleId> {
     const out = new Set<HandleId>();
     for (const h of HANDLE_ORDER) {
       if (h === 'radius') continue; // radius is edited from the Properties panel (Radius override)
-      if (resolveHandle(nodeType, h, { rootLevel: frame.rootLevel })) out.add(h);
+      if (resolveHandle(nodeType, h, { rootLevel: frame.rootLevel, kind })) out.add(h);
     }
     if (frame.parentCandidate !== 0) out.delete('position');
     return out;
@@ -217,14 +217,14 @@ export class NodeModeController {
     }
     const p = this.primary();
     const f = p ? this.frameOf(p) : null;
-    this.gizmo.setTarget(f ? f.frame : null, f ? this.enabledHandles(f.frame, f.nodeType) : new Set());
+    this.gizmo.setTarget(f ? f.frame : null, f ? this.enabledHandles(f.frame, f.nodeType, f.kind) : new Set());
   }
 
   private relayoutDuringDrag(): void {
     const d = this.drag;
     if (!d) return;
     const f = this.frameOf(d.primary);
-    if (f) this.gizmo.setTarget(f.frame, this.enabledHandles(f.frame, f.nodeType));
+    if (f) this.gizmo.setTarget(f.frame, this.enabledHandles(f.frame, f.nodeType, f.kind));
   }
 
   private hitHandle(e: PointerEvent): HandleId | null {
@@ -262,7 +262,7 @@ export class NodeModeController {
     const primary = this.primary();
     const info = primary ? this.frameOf(primary) : null;
     if (!primary || !info) return false;
-    const target = resolveHandle(info.nodeType, handle, { rootLevel: info.frame.rootLevel });
+    const target = resolveHandle(info.nodeType, handle, { rootLevel: info.frame.rootLevel, kind: info.kind });
     if (!target) return false;
     const refs = this.app.store.get().instanceSelection.filter((r) => r.nodeId === primary.nodeId);
     const start = new Map<number, DragState['start'] extends Map<number, infer V> ? V : never>();
@@ -279,7 +279,7 @@ export class NodeModeController {
     const d: DragState = { handle, primary, refs, frame: f, nodeType: info.nodeType, target, start, angle0: 0, s0: 1, u0: 0, hit0: null, pixel: this.gizmo.pixelSize };
     if (handle === 'rotation' || handle === 'angle' || handle === 'roll') {
       const af = this.gizmo.arcFrame(handle);
-      const axis = handle === 'rotation' ? f.parentAxis : handle === 'roll' ? f.branchDir : norm(cross(f.parentAxis, f.branchDir));
+      const axis = handle === 'rotation' ? f.parentAxis : handle === 'roll' ? f.branchDir : angleArcAxis(f);
       const hit = af ? rayPlane(ray, af.center, axis) : null;
       if (!af || !hit) return false;
       d.angle0 = planeAngle(hit, af.center, af.u, af.v);
@@ -321,7 +321,7 @@ export class NodeModeController {
     };
     if (d.handle === 'rotation' || d.handle === 'angle' || d.handle === 'roll') {
       const af = this.gizmo.arcFrame(d.handle);
-      const axis = d.handle === 'rotation' ? f.parentAxis : d.handle === 'roll' ? f.branchDir : norm(cross(f.parentAxis, f.branchDir));
+      const axis = d.handle === 'rotation' ? f.parentAxis : d.handle === 'roll' ? f.branchDir : angleArcAxis(f);
       const hit = af ? rayPlane(ray, af.center, axis) : null;
       if (!af || !hit) return;
       const delta = snap(wrapAngle(planeAngle(hit, af.center, af.u, af.v) - d.angle0) * DEG, 5, shift);

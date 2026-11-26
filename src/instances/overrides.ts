@@ -1,5 +1,5 @@
 import type { NodeParams, ParamState } from '@/contracts/params';
-import type { InstanceKey, InstanceOverride, InstanceTable, InstanceTransform, OverrideParam, OverrideScalar, TransformField } from './types';
+import { InstanceKind, type InstanceKindValue, type InstanceKey, type InstanceOverride, InstanceTable, InstanceTransform, OverrideParam, OverrideScalar, TransformField } from './types';
 
 /** Reserved param id that stores a node's overrides (a JSON string, so graph / project serialisation is unchanged). */
 export const OVERRIDES_PARAM_ID = '__overrides';
@@ -47,7 +47,10 @@ function parseOverride(raw: unknown): InstanceOverride | null {
   }
   const out: InstanceOverride = { key: raw.key >>> 0, params };
   const a = raw.anchor;
-  if (isRecord(a) && finite(a.parentKey) && finite(a.index)) out.anchor = { parentKey: a.parentKey >>> 0, index: Math.trunc(a.index) };
+  if (isRecord(a) && finite(a.parentKey) && finite(a.index)) {
+    const kind = a.kind === InstanceKind.Half || a.kind === InstanceKind.Extension ? a.kind : InstanceKind.Ordinary;
+    out.anchor = { parentKey: a.parentKey >>> 0, index: Math.trunc(a.index), ...(kind !== InstanceKind.Ordinary ? { kind } : {}) };
+  }
   const t = parseTransform(raw.transform);
   if (t) out.transform = t;
   if (raw.hidden === true) out.hidden = true;
@@ -197,7 +200,9 @@ export function reanchorOverrides(
     let bestDist = Infinity;
     if (a) {
       for (let i = 0; i < table.count; i++) {
-        if (table.parentKey[i] !== a.parentKey || used.has(table.key[i] as number)) continue;
+        if ((table.kind[i] as number) !== (a.kind ?? InstanceKind.Ordinary) || used.has(table.key[i] as number)) continue;
+        // `ownerKey` is the parent an older version recorded (an extension on a half used to name the spine that splits).
+        if (table.parentKey[i] !== a.parentKey && table.ownerKey[i] !== a.parentKey) continue;
         const d = Math.abs((table.index[i] as number) - a.index);
         if (d <= maxDistance && d < bestDist) {
           bestDist = d;
@@ -211,7 +216,8 @@ export function reanchorOverrides(
     }
     const key = table.key[best] as number;
     used.add(key);
-    moved.set(o.key, { ...o, key, anchor: { parentKey: table.parentKey[best] as number, index: table.index[best] as number } });
+    const kind = table.kind[best] as InstanceKindValue;
+    moved.set(o.key, { ...o, key, anchor: { parentKey: table.parentKey[best] as number, index: table.index[best] as number, ...(kind !== InstanceKind.Ordinary ? { kind } : {}) } });
   }
   const overrides = list.map((o) => moved.get(o.key) ?? o).filter((o) => !remaining.includes(o));
   return { overrides: [...overrides, ...remaining], remaining };

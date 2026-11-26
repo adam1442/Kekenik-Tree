@@ -7,6 +7,9 @@ import { clamp, deg2rad } from '@/core/math';
 import { createSimplex, type SimplexNoise } from '@/core/noise';
 import type { Rng } from '@/core/rng';
 import { sampleVariance } from '@/graph/engine/seeds';
+import { InstanceKind } from '@/instances/types';
+import type { InstanceHandle, PieceHost } from '@/instances/scope';
+import { applyHalfEdits, tiltContinuation } from './pieceSupport';
 import { clampRadius, compensateTipRadii, createRadiusNoise, exceedsKillRatio, irregularityEndFade, isSpineOnly, skinBaseRadius, type RadiusNoise, type SkinRadiusSettings } from '@/generators/skin';
 import {
   LENGTH_BASIS,
@@ -486,6 +489,8 @@ export interface SpineSpawnSpec {
   parentRadialSegments?: number;
   /** Counters the caller turns into node messages (optional). */
   notes?: SpineNotes;
+  /** Node mode: registers the halves (and the continuations of a virtual split) this spine creates as instances of their own. */
+  pieces?: PieceHost;
 }
 
 /** Things worth telling the user that the spine noticed while growing (the caller reports them once per node). */
@@ -1038,9 +1043,14 @@ export function growSpineIntoBuilder(
     const tipRadius = outRad[outCount - 1] as number;
     // Virtual split (Count 2): the fork starts a fixed fraction back on the stub and both halves leave it with Extensions > Spread
     const axisStart = sampleSpineBack(outPos, outCount, isPairStub ? activeLength * VIRTUAL_SPLIT_FORK_FRACTION : splitTransitionLength(tipRadius, activeLength));
-    const splitSettings: SplitSettings = isPairStub
+    // Node mode: each half is an instance of its own; its edits (angle, thickness) shape the plan
+    const halfHandles = spec.pieces
+      ? ([1, 2] as const).map((side) => (spec.pieces as PieceHost).scope.spawnPiece((spec.pieces as PieceHost).owner, InstanceKind.Half, side, builder))
+      : null;
+    const baseSettings: SplitSettings = isPairStub
       ? { ...cfg.splits.settings, balance: 0.5, spread1Deg: cfg.extension.spreadDeg, spread2Deg: cfg.extension.spreadDeg, expand1: 1, expand2: 1, dominance: 0, mode: 'y', lateralChance: 0 }
       : sampledSplit.settings;
+    const splitSettings = applyHalfEdits(baseSettings, halfHandles ? [halfHandles[0] as InstanceHandle, halfHandles[1] as InstanceHandle] : null);
     const plan = planSplit({
       end: { position: tip, tangent, up: spec.initialFrame.normal, radius: tipRadius },
       parentLength: activeLength,
@@ -1057,6 +1067,11 @@ export function growSpineIntoBuilder(
       builder.setBranchExtra(added.branchId, SPLIT_ATTR, splitFlags('parent'));
       const parentPoint = added.start + (axisStart.index ?? outCount - 1);
       for (const lobe of plan.lobes) {
+        const half = halfHandles?.[lobe.side - 1];
+        if (half) {
+          half.branchStart = builder.branchCount;
+          half.pointStart = builder.pointCount;
+        }
         const lobeAges = new Float32Array(lobe.ringCount).fill(0.05);
         const sideBranch = builder.addPolylineBranch({
           parentBranch: added.branchId,
@@ -1071,6 +1086,7 @@ export function growSpineIntoBuilder(
           radialSides,
         });
         if (sideBranch.branchId < 0) continue;
+        if (half) spec.pieces?.scope.finish(half, builder);
         builder.setBranchExtra(sideBranch.branchId, SPLIT_ATTR, (lobe.side === 1 ? SplitFlag.Side1 : SplitFlag.Side2) | (lobe.kind === 'fat' ? SplitFlag.Fat : 0));
         builder.setBranchExtra(sideBranch.branchId, EXTENSION_ATTR, 1);
         builder.setBranchExtra(sideBranch.branchId, SPINE_ORIGIN_ATTR, SpineOrigin.SplitHalf);
@@ -1084,11 +1100,17 @@ export function growSpineIntoBuilder(
         }
         if (cfg.extension.normalSmooth > 0) builder.setBranchExtra(sideBranch.branchId, EXTENSION_SMOOTH_ATTR, cfg.extension.normalSmooth);
         written += 1;
-        if (isPairStub) {
+        if (isPairStub && half?.pruned !== true) {
           // Virtual split: each half of the fork is continued by one real extension (own RNG stream per side)
           const d = lobe.openEnd.direction;
           const f = lobe.openEnd.frame;
           const extBranchId = builder.branchCount;
+          const ext = spec.pieces && half ? spec.pieces.scope.spawnPiece(half, InstanceKind.Extension, lobe.side, builder) : null;
+          if (ext?.pruned === true) continue;
+          const extFrame = tiltContinuation(
+            { tangent: [d[0], d[1], d[2]], normal: [f.normal[0], f.normal[1], f.normal[2]], binormal: [f.binormal[0], f.binormal[1], f.binormal[2]] },
+            ext?.rotationOffsetRad ?? 0,
+          );
           written += growSpineIntoBuilder(
             cfg,
             {
@@ -1096,7 +1118,7 @@ export function growSpineIntoBuilder(
               parentPoint: sideBranch.end,
               generation: spec.generation,
               origin: [lobe.openEnd.position[0], lobe.openEnd.position[1], lobe.openEnd.position[2]],
-              initialFrame: { tangent: [d[0], d[1], d[2]], normal: [f.normal[0], f.normal[1], f.normal[2]], binormal: [f.binormal[0], f.binormal[1], f.binormal[2]] },
+              initialFrame: extFrame,
               parentTangent: [d[0], d[1], d[2]],
               parentU: 1,
               parentLength: spec.parentLength,
@@ -1105,7 +1127,8 @@ export function growSpineIntoBuilder(
               isExtension: true,
               extensionIndex: lobe.side - 1,
               extensionCount: 1,
-              ...(spec.lengthScale !== undefined ? { lengthScale: spec.lengthScale } : {}),
+              ...(spec.lengthScale !== undefined || ext ? { lengthScale: (spec.lengthScale ?? 1) * (ext?.lengthScale ?? 1) } : {}),
+              ...(ext ? { radiusScale: ext.radiusScale, pieces: { scope: (spec.pieces as PieceHost).scope, owner: ext } } : {}),
               ...(spec.side !== undefined ? { side: spec.side } : {}),
               ...(spec.parentLengthSegments !== undefined ? { parentLengthSegments: spec.parentLengthSegments } : {}),
               parentRadialSegments: Math.max(3, Math.round(radialSides / 2)),
@@ -1117,6 +1140,7 @@ export function growSpineIntoBuilder(
           );
           // The extension grows from the half just added to this very skeleton: wind inherits from it
           if (builder.branchCount > extBranchId) builder.setBranchExtra(extBranchId, WIND_HOST_ATTR, 1);
+          if (ext) spec.pieces?.scope.finish(ext, builder);
         }
       }
     }

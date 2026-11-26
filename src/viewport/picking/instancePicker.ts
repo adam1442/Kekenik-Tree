@@ -1,5 +1,5 @@
 import type { Skeleton } from '@/contracts/skeleton';
-import { FLAG_HIDDEN, type InstanceTable } from '@/instances/types';
+import { FLAGS_INACTIVE, InstanceKind, type InstanceTable } from '@/instances/types';
 
 export type Vec3Tuple = readonly [number, number, number];
 
@@ -98,7 +98,7 @@ export function pickInstance(sources: readonly PickSource[], ray: PickRay, opts:
     if (opts.isNodeVisible && !opts.isNodeVisible(src.nodeId)) continue;
     const { table, skeleton: sk } = src;
     for (let i = 0; i < table.count; i++) {
-      if (((table.flags[i] as number) & FLAG_HIDDEN) !== 0) continue;
+      if (((table.flags[i] as number) & FLAGS_INACTIVE) !== 0) continue;
       const cx = ((table.bounds[i * 6] as number) + (table.bounds[i * 6 + 3] as number)) / 2 - ray.origin[0];
       const cy = ((table.bounds[i * 6 + 1] as number) + (table.bounds[i * 6 + 4] as number)) / 2 - ray.origin[1];
       const cz = ((table.bounds[i * 6 + 2] as number) + (table.bounds[i * 6 + 5] as number)) / 2 - ray.origin[2];
@@ -108,7 +108,8 @@ export function pickInstance(sources: readonly PickSource[], ray: PickRay, opts:
       const first = table.branchStart[i] as number;
       for (let bi = first; bi < first + (table.branchCount[i] as number); bi++) {
         const br = sk.branches[bi];
-        if (!br) continue;
+        // A spine that splits spans its halves, which are rows of their own: refine each piece on its own capsules.
+        if (!br || table.branchToInstance[bi] !== i) continue;
         for (let k = 0; k < br.count - 1; k++) {
           const p = (br.start + k) * 3;
           const q = p + 3;
@@ -161,7 +162,7 @@ export function marqueePick(
     if (isNodeVisible && !isNodeVisible(src.nodeId)) continue;
     const { table, skeleton: sk } = src;
     for (let i = 0; i < table.count; i++) {
-      if (((table.flags[i] as number) & FLAG_HIDDEN) !== 0) continue;
+      if (((table.flags[i] as number) & FLAGS_INACTIVE) !== 0) continue;
       const s = table.pointStart[i] as number;
       const e = s + (table.pointCount[i] as number) - 1;
       const b = table.bounds;
@@ -192,13 +193,13 @@ export function parentInstance(sources: readonly PickSource[], nodeId: string, r
   const own = sources.find((s) => s.nodeId === nodeId);
   if (!own) return null;
   const pk = own.table.parentKey[row] as number;
-  if (own.table.parentInstance[row]! >= 0 && own.table.parentBranch[row]! >= 0) {
+  if (own.table.kind[row] !== InstanceKind.Half && own.table.parentInstance[row]! >= 0 && own.table.parentBranch[row]! >= 0) {
     for (const src of sources) {
       if (src.nodeId === nodeId) continue;
       for (let i = 0; i < src.table.count; i++) if (src.table.key[i] === pk) return { nodeId: src.nodeId, row: i, key: pk };
     }
   }
-  // Sub-levels of one Branch node: the parent is an instance of the same node.
+  // Halves, pair extensions and sub-levels of one Branch node: the parent is an instance of the same node.
   for (let i = 0; i < own.table.count; i++) if (own.table.key[i] === pk) return { nodeId, row: i, key: pk };
   return null;
 }

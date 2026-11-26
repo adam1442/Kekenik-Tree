@@ -6,7 +6,7 @@ import {
   readOverrides,
   upsertOverride,
 } from './overrides';
-import type { InstanceOverride, InstanceRef, InstanceTable, OverrideMode, OverrideScalar, TransformField } from './types';
+import { InstanceKind, type InstanceKindValue, type InstanceOverride, type InstanceRef, InstanceTable, OverrideMode, OverrideScalar, TransformField } from './types';
 
 /**
  * Writes instance overrides through the Command system: every write is one `setParam` on the node's reserved
@@ -44,7 +44,8 @@ export class OverrideEditor {
         if (!base.anchor && table) {
           for (let i = 0; i < table.count; i++) {
             if (table.key[i] === ref.key) {
-              base.anchor = { parentKey: table.parentKey[i] as number, index: table.index[i] as number };
+              const kind = table.kind[i] as InstanceKindValue;
+              base.anchor = { parentKey: table.parentKey[i] as number, index: table.index[i] as number, ...(kind !== InstanceKind.Ordinary ? { kind } : {}) };
               break;
             }
           }

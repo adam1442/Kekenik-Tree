@@ -5,9 +5,12 @@ import { emptySkeleton } from '@/contracts/skeleton';
 import { markSkeletonWindStatic } from '@/geometry/windAttributes';
 import { clamp, deg2rad } from '@/core/math';
 import { atSite, sampleVariance } from '@/graph/engine/seeds';
-import { emitStructureOutput as emitStructure, extractParentSkeleton, extractParentSkin, isGeneratorActive, MAX_BRANCHES_PER_NODE } from './common';
+import { InstanceScope } from '@/instances/scope';
+import { emitStructureOutput as emitStructure, extractParentSkeleton, extractParentSkin, extractParentTable, isGeneratorActive, MAX_BRANCHES_PER_NODE } from './common';
 import { generateChildPlacements, GOLDEN_ANGLE_RAD } from './distribution';
 import { createGenerationEnv } from './generationEnv';
+import { createInstanceConfigResolver } from './instanceSupport';
+import { tiltContinuation } from './pieceSupport';
 import {
   buildChildInitialFrame,
   orthonormalNormal,
@@ -70,29 +73,35 @@ export function evaluateRoot(ctx: NodeContext, inputs: NodeInputs, params: NodeP
     const groupRoll = getNumber(params, 'roll', 0) * Math.PI + deg2rad(getNumber(params, 'rotationOffset', 0));
     const builder = new StructureSkeletonBuilder(rootCount * (cfg.baseSegments + 4));
     const notes = newSpineNotes();
+    const scope = new InstanceScope(ctx.nodeId, params, null);
+    const cfgFor = createInstanceConfigResolver(cfg, (p) => compileSpineConfig(p, inputs, ctx.lod, ctx.seed, true));
 
     for (let k = 0; k < rootCount; k++) {
       if ((k & 63) === 0) ctx.cancel.throwIfCancelled();
       const rootRng = ctx.rng.fork(`groot:${k}`);
+      const inst = scope.spawn({ parentBranch: -1, index: k }, builder);
+      if (inst.pruned) continue;
+      const icfg = cfgFor(inst);
       const az =
+        inst.rotationOffsetRad +
         groupRoll +
         (k / rootCount) * Math.PI * 2 * sweep +
         (rootRng.fork('az').next() - 0.5) * jumble * ((Math.PI * 1.3) / Math.max(1, rootCount));
 
       const diveStartRad = deg2rad(
-        clamp(sampleVariance(rootRng.fork('dv'), cfg.rootDiveAngleDeg * 0.45, 0.2, 20), 4, 82),
+        clamp(sampleVariance(rootRng.fork('dv'), icfg.rootDiveAngleDeg * 0.45, 0.2, 20), 4, 82),
       );
-      const horizFactor = Math.cos(diveStartRad) * Math.max(0.2, cfg.rootSpread);
+      const horizFactor = Math.cos(diveStartRad) * Math.max(0.2, icfg.rootSpread);
       const downFactor = -Math.sin(diveStartRad);
 
       const dir = v3Norm([Math.cos(az) * horizFactor, Math.sin(az) * horizFactor, downFactor], [0, 0, -1]);
       const nrm = orthonormalNormal(dir, [0, 0, 1]);
       const frame: Frame3 = { tangent: dir, normal: nrm, binormal: v3Norm(v3Cross(dir, nrm)) };
-      const collarOffset = cfg.radiusBase * 0.6 * cfg.flareBlend;
-      const origin: Vec3 = [Math.cos(az) * collarOffset, Math.sin(az) * collarOffset, 0.08 * cfg.flareBlend - sink];
+      const collarOffset = icfg.radiusBase * 0.6 * icfg.flareBlend;
+      const origin: Vec3 = [Math.cos(az) * collarOffset, Math.sin(az) * collarOffset, 0.08 * icfg.flareBlend - sink];
 
       growSpineIntoBuilder(
-        cfg,
+        icfg,
         {
           parentBranch: -1,
           parentPoint: -1,
@@ -101,20 +110,24 @@ export function evaluateRoot(ctx: NodeContext, inputs: NodeInputs, params: NodeP
           initialFrame: frame,
           parentTangent: [0, 0, -1],
           parentU: rootCount > 1 ? k / (rootCount - 1) : 0,
-          parentLength: cfg.lengthBase,
-          parentRadius: cfg.radiusBase * 1.8,
+          parentLength: icfg.lengthBase,
+          parentRadius: icfg.radiusBase * 1.8,
           hasParent: false,
           isExtension: false,
+          lengthScale: inst.lengthScale,
+          radiusScale: inst.radiusScale,
           notes,
+          pieces: { scope, owner: inst },
         },
         rootRng,
         builder,
         ctx.cancel,
       );
+      scope.finish(inst, builder);
     }
 
     reportSpineNotes(ctx.logger, notes);
-    return emitRootOutput(builder.build(), params, ctx.lod, 'bark', undefined, parent, ctx.seed, inputs);
+    return emitRootOutput(builder.build(), params, ctx.lod, 'bark', undefined, parent, ctx.seed, inputs, scope.table());
   }
 
   // Case 2: Parented to Trunk or upstream Root skeleton -> grow roots along [first..last] downward & outward
@@ -127,7 +140,8 @@ export function evaluateRoot(ctx: NodeContext, inputs: NodeInputs, params: NodeP
   const originAttr = parent.attributes.get(SPINE_ORIGIN_ATTR);
   const radialAttr = parent.attributes.get('radialSides');
   // Extensions start exactly on the parent's open end / base ring: no trunk-style flare on top of the parent's radius
-  const extensionCfg = { ...cfg, flareRadiusBase: 0 };
+  const scope = new InstanceScope(ctx.nodeId, params, extractParentTable(inputs));
+  const cfgFor = createInstanceConfigResolver(cfg, (p) => compileSpineConfig(p, inputs, ctx.lod, ctx.seed, true));
   // Roots draw from streams keyed by the ordinal among the primary spines (not by the branch id): the fused halves a split adds to
   // the parent never shift a root's seed, count or position.
   let primaryOrdinal = 0;
@@ -173,7 +187,11 @@ export function evaluateRoot(ctx: NodeContext, inputs: NodeInputs, params: NodeP
         continue;
       }
       const childRng = atSite(branchRng.fork(`rch:${pl.slotIndex}`), pl.u, pb.id, ctx.seed);
-      const sample = sampleParentBranch(prep, pl.u);
+      const inst = scope.spawn({ parentBranch: pb.id, index: pl.slotIndex, baseU: pl.u, extension: pl.isExtension }, builder);
+      if (inst.pruned) continue;
+      const icfg = cfgFor(inst);
+      const u = pl.isExtension ? pl.u : clamp(pl.u + inst.positionOffset, 0, 1);
+      const sample = sampleParentBranch(prep, u);
 
       let frame: Frame3;
       let origin: Vec3 = sample.position;
@@ -181,9 +199,10 @@ export function evaluateRoot(ctx: NodeContext, inputs: NodeInputs, params: NodeP
       if (pl.isExtension) {
         // An extension IS the open end: the end's own tangent and frame (Bottom: the synthetic end at the base, pointing back out
         // along -tangent with the normal kept and the binormal flipped), origin on the end, radius of the end.
-        const t: Vec3 = pl.u < 0.5 ? [-sample.tangent[0], -sample.tangent[1], -sample.tangent[2]] : sample.tangent;
+        const t: Vec3 = u < 0.5 ? [-sample.tangent[0], -sample.tangent[1], -sample.tangent[2]] : sample.tangent;
         const n = orthonormalNormal(t, sample.normal);
-        frame = { tangent: t, normal: n, binormal: v3Norm(v3Cross(t, n), [0, 1, 0]) };
+        // A continuation has no azimuth around its parent: the rotation edit tilts its start direction
+        frame = tiltContinuation({ tangent: t, normal: n, binormal: v3Norm(v3Cross(t, n), [0, 1, 0]) }, inst.rotationOffsetRad);
       } else if (parentIsAerialStem) {
         // Sprouting from lower Trunk base: sweep radially outward and angle downward into ground
         const ca = Math.cos(pl.azimuthRad);
@@ -195,12 +214,12 @@ export function evaluateRoot(ctx: NodeContext, inputs: NodeInputs, params: NodeP
         ], [Math.cos(pl.azimuthRad + GOLDEN_ANGLE_RAD), Math.sin(pl.azimuthRad + GOLDEN_ANGLE_RAD), 0]);
 
         const initialDiveDeg = clamp(
-          sampleVariance(childRng.fork('rdv'), cfg.rootDiveAngleDeg * (0.4 + 0.4 * pl.u), 0.18, 18),
+          sampleVariance(childRng.fork('rdv'), icfg.rootDiveAngleDeg * (0.4 + 0.4 * u), 0.18, 18),
           5,
           84,
         );
         const diveRad = deg2rad(initialDiveDeg);
-        const spreadScale = Math.max(0.2, cfg.rootSpread);
+        const spreadScale = Math.max(0.2, icfg.rootSpread);
         const rootT = v3Norm([
           radialOut[0] * Math.cos(diveRad) * spreadScale,
           radialOut[1] * Math.cos(diveRad) * spreadScale,
@@ -210,19 +229,19 @@ export function evaluateRoot(ctx: NodeContext, inputs: NodeInputs, params: NodeP
         frame = { tangent: rootT, normal: rootN, binormal: v3Norm(v3Cross(rootT, rootN)) };
 
         // Blend origin smoothly into trunk collar surface according to flareBlend
-        origin = v3Add(origin, v3Scale(radialOut, sample.radius * (0.35 + 0.35 * cfg.flareBlend)));
+        origin = v3Add(origin, v3Scale(radialOut, sample.radius * (0.35 + 0.35 * icfg.flareBlend)));
         origin = [origin[0], origin[1], origin[2] - sink];
       } else {
         // Secondary lateral roots branching off a primary Root
         const spreadDeg =
-          sampleVariance(childRng.fork('spr'), cfg.spreadDeg, cfg.spreadVar) *
-          evalParentCurve(params, 'spread', pl.u, 1);
+          sampleVariance(childRng.fork('spr'), icfg.spreadDeg, icfg.spreadVar) *
+          evalParentCurve(params, 'spread', u, 1);
         frame = buildChildInitialFrame(
           { tangent: sample.tangent, normal: sample.normal, binormal: sample.binormal },
           {
             azimuthRad: pl.azimuthRad,
             spreadRad: deg2rad(clamp(spreadDeg, 5, 130)),
-            pitchRad: -deg2rad(Math.abs(cfg.pitchDeg)),
+            pitchRad: -deg2rad(Math.abs(icfg.pitchDeg)),
             alignment: 0.25,
           },
         );
@@ -236,7 +255,8 @@ export function evaluateRoot(ctx: NodeContext, inputs: NodeInputs, params: NodeP
 
       const firstBranch = builder.branchCount;
       const grown = growSpineIntoBuilder(
-        pl.isExtension ? extensionCfg : cfg,
+        // Extensions start exactly on the parent's open end / base ring: no trunk-style flare on top of the parent's radius
+        pl.isExtension ? { ...icfg, flareRadiusBase: 0 } : icfg,
         {
           parentBranch: pb.id,
           parentPoint: sample.parentPoint,
@@ -244,11 +264,14 @@ export function evaluateRoot(ctx: NodeContext, inputs: NodeInputs, params: NodeP
           origin,
           initialFrame: frame,
           parentTangent: sample.tangent,
-          parentU: pl.u,
+          parentU: u,
           parentLength: prep.arcLength,
           parentRadius: sample.radius,
           hasParent: true,
           isExtension: pl.isExtension,
+          lengthScale: inst.lengthScale,
+          radiusScale: inst.radiusScale,
+          pieces: { scope, owner: inst },
           ...(pl.isExtension
             ? {
                 extensionIndex: 0,
@@ -268,10 +291,11 @@ export function evaluateRoot(ctx: NodeContext, inputs: NodeInputs, params: NodeP
       if (weldLevel && grown > 0 && !pl.isExtension) {
         written -= weldChild(weldLevel, builder, { firstBranch, prep, position: sample.position, parentPoint: sample.parentPoint });
       }
+      scope.finish(inst, builder);
     }
   }
 
   reportSpineNotes(ctx.logger, notes);
   reportWeldFailures(weldLevel, ctx.logger);
-  return emitRootOutput(builder.build(), params, ctx.lod, 'bark', undefined, parent, ctx.seed, inputs);
+  return emitRootOutput(builder.build(), params, ctx.lod, 'bark', undefined, parent, ctx.seed, inputs, scope.table());
 }

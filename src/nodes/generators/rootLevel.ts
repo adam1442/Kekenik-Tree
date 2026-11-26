@@ -136,6 +136,7 @@ export function evaluateRootLevel(
         lengthScale: inst.lengthScale,
         radiusScale: inst.radiusScale,
         notes,
+        pieces: { scope, owner: inst },
       },
       stemRng,
       builder,
