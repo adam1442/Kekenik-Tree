@@ -1,4 +1,5 @@
 import { ATTACH_VERSION, ensureCutoutAttachmentData } from '@/materials/cutouts/frame';
+import { migrateCutoutTessellation } from '@/materials/cutouts/tessellation';
 import { reconcileMaterialMeshes } from '@/materials/meshSelection';
 import type {
   CutoutMesh,
@@ -126,9 +127,13 @@ export function parseProject(raw: unknown): ProjectFile {
   };
 }
 
-/** Fill axis / anchor data of cutouts saved before attachment frames existed (never throws). */
+/**
+ * Fill axis / anchor data of cutouts saved before attachment frames existed and `userPoints` / `tessellation` of cutouts
+ * saved before non-destructive tessellation (their stored interior points become user points). Never throws.
+ */
 function migrateCutout(c: CutoutMesh): CutoutMesh {
   try {
+    if (c) migrateCutoutTessellation(c);
     if (c && c.attachVersion !== ATTACH_VERSION) ensureCutoutAttachmentData(c);
   } catch {
     /* keep the cutout as stored; generators fall back to the default axis */

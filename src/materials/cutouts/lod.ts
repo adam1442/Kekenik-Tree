@@ -1,4 +1,5 @@
 import type { CutoutLodVariant, CutoutMesh, LodLevel, TessellationMode } from '@/contracts/material';
+import { applyTessPaint, deriveCutoutMesh, snapshotTessPaint } from './tessellation';
 import { triangulateCutout, type Point2 } from './triangulate';
 
 /** Flatten Point2[] to [u0, v0, u1, v1, ...]. */
@@ -127,8 +128,10 @@ export function buildLodVariant(
 }
 
 /**
- * Recompute all three LOD variants (High, Med, Low) of a `CutoutMesh` in place and update its base `indices`.
- * Guarantees `V(High) >= V(Med) >= V(Low) >= 3`.
+ * Recompute the derived mesh (tessellation of `userPoints`) and all three LOD variants (High, Med, Low) of a
+ * `CutoutMesh` in place, and update `interiorPoints`, `tessellation`, the paint of the derived vertices and the base
+ * `indices`. High uses the tessellated mesh; Med / Low are built from the user points only (tessellation is the first
+ * thing a lower LOD drops). Guarantees `V(High) >= V(Med) >= V(Low) >= 3`.
  */
 export function rebuildCutoutLods(cutout: CutoutMesh): void {
   const mode = cutout.settings.tessellation;
@@ -136,43 +139,33 @@ export function rebuildCutoutLods(cutout: CutoutMesh): void {
   const medStep = cutout.lods?.med?.step ?? 0;
   const lowStep = cutout.lods?.low?.step ?? 0;
 
-  const high = buildLodVariant(
-    'high',
-    cutout.outline,
-    cutout.interiorPoints,
-    cutout.pivot,
-    mode,
-    highStep,
-    cutout.lods?.high,
-  );
+  const before = snapshotTessPaint(cutout);
+  const derived = deriveCutoutMesh(cutout);
+  cutout.interiorPoints = derived.interior;
+  cutout.tessellation = {
+    amount: cutout.settings.tessAmount,
+    refine: cutout.settings.refineEdges,
+    style: mode,
+    derivedCount: derived.tessCount,
+  };
+  applyTessPaint(cutout, derived, before);
+
+  const high: CutoutLodVariant =
+    !cutout.lods?.high?.importedMesh && highStep === 0
+      ? { level: 'high', step: 0, vertices: flattenPoints2(derived.vertices), indices: derived.indices, sourceName: cutout.lods?.high?.sourceName ?? 'Embedded', importedMesh: null }
+      : buildLodVariant('high', cutout.outline, cutout.interiorPoints, cutout.pivot, mode, highStep, cutout.lods?.high);
 
   // Ensure Med drops at least 1 vertex relative to High when High has > 4 vertices
   const highVCount = Math.floor(high.vertices.length / 2);
-  let med = buildLodVariant(
-    'med',
-    cutout.outline,
-    cutout.interiorPoints,
-    cutout.pivot,
-    mode,
-    medStep,
-    cutout.lods?.med,
-  );
+  let med = buildLodVariant('med', cutout.outline, cutout.userPoints, cutout.pivot, mode, medStep, cutout.lods?.med);
   if (!med.importedMesh && Math.floor(med.vertices.length / 2) > highVCount) {
-    med = buildLodVariant('med', cutout.outline, cutout.interiorPoints, cutout.pivot, mode, highStep, cutout.lods?.med);
+    med = buildLodVariant('med', cutout.outline, cutout.userPoints, cutout.pivot, mode, highStep, cutout.lods?.med);
   }
 
   const medVCount = Math.floor(med.vertices.length / 2);
-  let low = buildLodVariant(
-    'low',
-    cutout.outline,
-    cutout.interiorPoints,
-    cutout.pivot,
-    mode,
-    lowStep,
-    cutout.lods?.low,
-  );
+  let low = buildLodVariant('low', cutout.outline, cutout.userPoints, cutout.pivot, mode, lowStep, cutout.lods?.low);
   if (!low.importedMesh && Math.floor(low.vertices.length / 2) > medVCount) {
-    low = buildLodVariant('low', cutout.outline, cutout.interiorPoints, cutout.pivot, mode, Math.max(medStep, highStep) + 1, cutout.lods?.low);
+    low = buildLodVariant('low', cutout.outline, cutout.userPoints, cutout.pivot, mode, Math.max(medStep, highStep) + 1, cutout.lods?.low);
   }
 
   cutout.indices = [...high.indices];

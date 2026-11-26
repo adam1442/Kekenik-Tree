@@ -17,10 +17,14 @@ Source of truth: `src/materials/cutouts/frame.ts` (axis, anchors, UV -> local), 
 | `attachVersion` | 1 | absent = old project -> migrated silently |
 
 Defaults / fallback (never crashes): missing or degenerate axis = bottom-centre of the outline bounding box straight up to
-the top-centre; no anchors. `ensureCutoutAttachmentData` runs when the library meta is read and when a project is
+the top-centre; no anchors (a new cutout has none, *Reset anchors* returns to none, children attach at the pivot). `ensureCutoutAttachmentData` runs when the library meta is read and when a project is
 normalised on load; it is idempotent.
 
 ## Local frame of an instance (metres)
+* Leaf generators (Leaves > Cutout size = *Normalised*, the default for new leaves): the OUTLINE bounding box measures
+  `width x height` metres (`normalizedMetric` / `cardMetric` in `frame.ts`), with `height = Height x Size` and
+  `width = height x outline aspect x Width / 0.3`, so a cutout defines shape and aspect only. *Texture square* and
+  *Cutout real size* use the formulas below. Decal / Fin / Frond already normalise the outline bounding box.
 * UV -> metres: `(u * w, v * h)`. Placed cards: `w = node Width * mesh Scale`, `h = node Height * mesh Scale` (node
   size curves / variance / anchor scale are already inside Width / Height / Scale of the node). Standalone (Mesh
   instances, Meshes panel): `boundsMeters * mesh Scale`.

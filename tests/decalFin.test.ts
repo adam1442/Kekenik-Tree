@@ -91,7 +91,7 @@ function heightMaterial(cutouts: CutoutMesh[] = []): void {
 function diamond(): CutoutMesh {
   const c = createDefaultCutoutMesh('dia', 'dia', 'relief');
   c.outline = [[0.5, 0], [1, 0.4], [0.5, 1], [0, 0.4]];
-  c.interiorPoints = [[0.5, 0.7]];
+  c.userPoints = [[0.5, 0.7]];
   c.straightenAxis = [[0.5, 0], [0.5, 1]];
   c.anchors = [{ id: 'dia_a0', uv: [0.5, 0.7], handleUv: [0.5, 0.8] }];
   rebuildCutoutLods(c);

@@ -33,7 +33,9 @@ import {
   type AnchorStyle,
 } from '@/geometry/leafPlacement';
 import { asMeshAlignment, MESH_PARENT_TYPES, meshAlignmentAxis } from '@/generators/common/meshAlignment';
-import { readLeafPlacement, type LeafPlacementConfig } from './leafPlacementParams';
+import { LEAF_WIDTH_DEFAULT } from './params';
+import { cutoutAspect } from '@/materials/cutouts/frame';
+import { legacyLeafSizeMode, readLeafPlacement, type LeafPlacementConfig } from './leafPlacementParams';
 import { resolveLeafLighting } from './leafLightingParams';
 import { leafDeformFor, materialHasHeight, materialHeightSampler, readLeafDeform, readLeafResolution, type LeafDeformConfig, type LeafResolution } from './leafDeformParams';
 import { chooseMeshLod, filledMeshLods, sizeIncreaseFactor } from '@/geometry/leafLod';
@@ -103,6 +105,16 @@ export function migrateLeafParams(params: NodeParams, fromVersion: number): Node
     delete params.scale;
   }
   return params;
+}
+
+/**
+ * Leaves made before the Cutout size option: the legacy "Use actual size" switch becomes the explicit mode and
+ * everything else keeps sizing by the texture square, so old projects evaluate identically.
+ */
+export function migrateLeafSizeMode(params: NodeParams): NodeParams {
+  if (params.leafSizeMode) return params;
+  const { leafUseActualSize: _legacy, ...rest } = params;
+  return { ...rest, leafSizeMode: { value: legacyLeafSizeMode(params) } };
 }
 
 interface LeafCardsResult {
@@ -188,9 +200,10 @@ function leafCards(ctx: NodeContext, parent: Skeleton, pl: Placement, k: number,
   const sizeCurve = varied(rng, p, 'leafSize', 1) * curveFactor(p, 'leafSize', u);
   const lodGrow = sizeIncreaseFactor(env.resolution.sizeIncrease, ctx.lod);
   const fixedScale = post.scale * anchorScale * lodGrow;
-  const sizeTerm = cfg.useActualSize ? 1 : effectiveSize(sizeCurve, cfg.sizeParent, pl.branch.length);
+  const sizeTerm = cfg.sizeMode === 'cutout-real-size' ? 1 : effectiveSize(sizeCurve, cfg.sizeParent, pl.branch.length);
   const scale = sizeTerm * post.scale * anchorScale * lodGrow;
-  let width = varied(rng, p, 'width', 0.3) * curveFactor(p, 'width', u) * scale;
+  const widthParam = varied(rng, p, 'width', LEAF_WIDTH_DEFAULT) * curveFactor(p, 'width', u);
+  let width = widthParam * scale;
   let height = varied(rng, p, 'height', 0.5) * curveFactor(p, 'height', u) * scale;
   const seg = bladeSegments(p, ctx.lod);
   const n0 = cross(side, ax);
@@ -204,10 +217,15 @@ function leafCards(ctx: NodeContext, parent: Skeleton, pl: Placement, k: number,
   const finished = env.season.dropped(transition, rng);
   const type = pickLeafType(rng, p, 'leaf', transition);
   const cutout = type.meshAsset;
-  if (cfg.useActualSize && cutout) {
+  let normalized = false;
+  if (cutout && cfg.sizeMode === 'cutout-real-size') {
     // Authored real size of the mesh (the Meshes-panel scale is applied by the cutout builder).
     width = (cutout.boundsMeters?.[0] || 1) * fixedScale;
     height = (cutout.boundsMeters?.[1] || 1) * fixedScale;
+  } else if (cutout && cfg.sizeMode === 'normalised') {
+    normalized = true;
+    // The cutout gives shape + aspect only: height from Height x size, width = height x outline aspect x (Width / default).
+    width = height * cutoutAspect(cutout) * (widthParam / LEAF_WIDTH_DEFAULT);
   }
   // Resolution: mesh version for the active LOD (curve + offset, needs two filled slots for the offset).
   let meshLod: LodLevel | number = ctx.lod;
@@ -268,6 +286,7 @@ function leafCards(ctx: NodeContext, parent: Skeleton, pl: Placement, k: number,
         pivot: origin,
         wind,
         cutout,
+        ...(normalized ? { normalizedCutout: true } : {}),
         lod: meshLod,
         ...(deform ? { deform } : {}),
         ...(mirror ? { mirror: true } : {}),

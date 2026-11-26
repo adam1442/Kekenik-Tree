@@ -3,7 +3,7 @@ import type { LeafLightingSettings } from '@/contracts/lighting';
 import { windPhase1Of, type MeshData } from '@/contracts/mesh';
 import { windPhase1OfTuple, type WindTuple } from './windAttributes';
 import { buildCutoutGeometry } from '@/materials/cutouts/buildCutoutGeometry';
-import { anchorFrameInPose, baseFrameInPose, buildCutoutFrame, cardPoseFor, placedMetric, type ResolvedAnchor } from '@/materials/cutouts/frame';
+import { anchorFrameInPose, baseFrameInPose, buildCutoutFrame, cardMetric, cardPoseFor, type ResolvedAnchor } from '@/materials/cutouts/frame';
 import type { Frame } from './rigid';
 import { cross, dot, len, mul, norm, perpendicular, rotate, sub, type V3 } from './math3';
 import { deformFrame, deformWorldVertex, isDeformActive, leafLocalFrame, subdivisionPasses, type LeafDeform } from './leafDeform';
@@ -35,8 +35,11 @@ export interface LeafCard {
   origin: V3;
   axis: V3;
   side: V3;
+  /** Card height in metres: the whole texture square, or the outline box when `normalizedCutout` is set. */
   length: number;
   width: number;
+  /** True when `length` x `width` measure the outline bounding box of `cutout` (shape + aspect only). */
+  normalizedCutout?: boolean;
   /** Total bend along the length in radians (+ = toward the blade normal `side x axis`). */
   bend: number;
   /** V-fold across the midrib (radians). */
@@ -209,6 +212,7 @@ function emitCard(acc: MeshAccumulator, c: LeafCard, index: number, cells: numbe
       cellIndex: index,
       cellCount: cells,
       applyPanelTransform: false,
+      normalized: c.normalizedCutout === true,
     });
     const nv = Math.floor(cm.positions.length / 3);
     if (nv >= 3 && cm.indices.length >= 3) {
@@ -368,7 +372,7 @@ export interface CardAttachments {
 export function cardAttachments(c: LeafCard): CardAttachments | null {
   if (!c.cutout) return null;
   const local = c.deform && isDeformActive(c.deform) ? leafLocalFrame(c.origin, c.axis, c.side) : null;
-  const frame = buildCutoutFrame(c.cutout, placedMetric(c.cutout, c.width, c.length));
+  const frame = buildCutoutFrame(c.cutout, cardMetric(c.cutout, c.width, c.length, c.normalizedCutout === true));
   const pose = cardPoseFor(frame, { origin: c.origin, axis: c.axis, side: c.side }, { bend: c.bend, twist: c.twist, fold: c.fold, curl: c.curl });
   const deformed = (f: Frame): Frame => (local && c.deform ? deformFrame(c.deform, local, f) : f);
   const place = (f: Frame): Frame => {

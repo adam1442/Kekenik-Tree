@@ -158,8 +158,8 @@ Main stem with crown height, buttress flare, lean, gnarliness, and profile curve
 | Boundaries | Clip enabled | `clipEnabled` | bool | false |  |  | Removes nodes that Spread or Position push outside First..Last. |
 | Common | Active | `active` | bool | true |  | yes | Switches the generator on. With a curve over the level of detail (left = highest detail) it is active where the curve is above 0.5. |
 | Common | Pass | `pass` | 1..99 | 1 |  |  | Generators compute in pass order. A node cannot have a lower pass than any of its ancestors. |
-| Common | Rotation | `rotationOffset` | -180..180 ° | 0 | yes |  | Rotates all nodes around the parent spine as a group. Variance jumbles the rotation per parent. |
-| Common | Position | `positionOffset` | -0.5..0.5 | 0 | yes |  | Shifts all nodes along the parent (fraction of its length). Variance shifts every parent differently. |
+| Common | Rotation | `rotationOffset` | -180..180 ° | 0 |  |  | Rotates all nodes around the parent spine as a group. Variance jumbles the rotation per parent. |
+| Common | Position | `positionOffset` | -0.5..0.5 | 0 |  |  | Shifts all nodes along the parent (fraction of its length). Variance shifts every parent differently. |
 | Common | Sink | `sink` | -5..5 (slider -1..1) m | 0 | yes |  | Start offset of the nodes into (+) or out of (-) the parent; sinks trunks under the ground. |
 | Common | Pruning | `pruningCurve` | curve | curve |  |  | Runs over the parent from First (left) to Last (right). Nodes are removed where the curve is below 0.5. |
 | Common | Seed | `seed` | seed | 0 |  |  | Random seed. Change it to get a different variation of the same settings. |
@@ -171,8 +171,8 @@ Main stem with crown height, buttress flare, lean, gnarliness, and profile curve
 | More | Size scalar | `sizeScalar` | 0.01..100 (slider 0.01..5) | 1 |  |  | Scales this node and every node below it. |
 | Masks | Mask | `genMasks` | list | [] |  |  | Keeps a node only where every assigned mask (Masks panel) evaluates to 0.5 or more. |
 | Tree placement | Distribution | `distMode` | Parametric / Uniform / Poisson disk / Ring / Grid / Spiral | uniform |  |  | How Number instances fill the Tree disc. Uniform = area-correct random (r = R*sqrt(u)); Poisson disk = blue noise with a minimum distance. |
-| Tree placement | Position | `distPosition` | 0..1 | 0.5 | yes |  | Normalised distance from the disc centre (0 = centre, 1 = edge), with variance. |
-| Tree placement | Rotation | `distRotation` | 0..1 | 0 | yes |  | Normalised angle around the centre (0..1 = 0..360 degrees), with variance. |
+| Tree placement | Position | `distPosition` | 0..1 | 0.5 |  |  | Normalised distance from the disc centre (0 = centre, 1 = edge), with variance. |
+| Tree placement | Rotation | `distRotation` | 0..1 | 0 |  |  | Normalised angle around the centre (0..1 = 0..360 degrees), with variance. |
 | Tree placement | Min distance | `distMinDistance` | 0..1000 (slider 0..10) m | 0.5 |  |  | Minimum distance between first-generation elements placed on the ground. |
 | Tree placement | Splay | `distSplay` | 0..85 ° | 0 |  |  | Outward tilt reached at the disc edge (ferns, bushes). Ignored when Unify child orientation is on. |
 
@@ -193,7 +193,7 @@ Main stem with crown height, buttress flare, lean, gnarliness, and profile curve
 | Orientation | Lean | `lean` | 0..60 ° | 2 | yes |  | Tilts the whole stem away from vertical (degrees). |
 | Orientation | Lean direction | `leanAzimuth` | -180..180 ° | 25 | yes |  | Compass direction of the lean. |
 | Orientation | Spread | `spread` | 0..180 ° | 12 | yes | yes | Angle between the trunk and the vertical, in degrees. |
-| Orientation | Start roll | `startRoll` | -180..180 ° | 0 | yes | yes | Rotates the direction the Start angle is applied in (+ clockwise, - counter-clockwise). |
+| Orientation | Start roll | `startRoll` | -180..180 ° | 0 |  | yes | Rotates the direction the Start angle is applied in (+ clockwise, - counter-clockwise). |
 | Orientation | Pitch | `pitch` | -90..90 ° | 0 | yes | yes | Tilts the starting direction up or down (degrees). |
 | Orientation | Roll | `spineRoll` | -180..180 ° | 0 |  |  | Rotates the branch around its own axis by a fixed amount, after Alignment. |
 | Orientation | Alignment | `alignment` | 0..1 | 0 |  |  | Blends a random up (0) with the world up (1), so the top of the branch points up. |
@@ -434,12 +434,12 @@ Main stem with crown height, buttress flare, lean, gnarliness, and profile curve
 |---|---|---|---|---|---|---|---|
 | Material | Material | `material` | None |  |  |  | Material (or Material Set) used for this node; empty = the default for the node type. |
 | Material | Tint | `materialTint` | color | [1, 1, 1, 1] |  |  | Colour multiplied onto the material. |
-| Material | Variation | `materialVariation` | 0..1 | 0 | yes |  | How much the material variation colours are applied. |
+| Material | Variation | `materialVariation` | 0..1 | 0 |  |  | How much the material variation colours are applied. |
 | Blend | Base blend | `blendBase` | 0..1 | 0 |  | yes | Blends the material towards the parent at the base. |
 | Blend | Height blend | `blendHeight` | 0..1 | 0 |  |  | Blends the material along the height. |
-| Season | Start offset | `seasonStartOffset` | -1..1 (slider -1..1) | 0 | yes | yes | Season start offset: 0 = the transition follows the Season slider immediately, positive values delay it, negative values start it earlier. Variance spreads it per element; the curve runs along the parent. |
-| Season | Time scale | `seasonTimeScale` | 0..10 (slider 0..2) | 1 | yes | yes | Season time scale: 1 = one slider sweep is one year of this node; 2 = twice as fast, 0 = never changes. |
-| Season | Descendant offset | `seasonDescendantOffset` | -1..1 (slider -1..1) | 0 | yes |  | Season descendant offset: shifts the transition of this node AND of every node below it (positive = later). Use it so that thin twigs change after the trunk. |
+| Season | Start offset | `seasonStartOffset` | -1..1 (slider -1..1) | 0 |  | yes | Season start offset: 0 = the transition follows the Season slider immediately, positive values delay it, negative values start it earlier. Variance spreads it per element; the curve runs along the parent. |
+| Season | Time scale | `seasonTimeScale` | 0..10 (slider 0..2) | 1 |  | yes | Season time scale: 1 = one slider sweep is one year of this node; 2 = twice as fast, 0 = never changes. |
+| Season | Descendant offset | `seasonDescendantOffset` | -1..1 (slider -1..1) | 0 |  |  | Season descendant offset: shifts the transition of this node AND of every node below it (positive = later). Use it so that thin twigs change after the trunk. |
 
 ### Tab: Animation
 
@@ -543,8 +543,8 @@ Procedural branches grown along parent skeletons with phyllotaxis, whorls, bifur
 | More | Size scalar | `sizeScalar` | 0.01..100 (slider 0.01..5) | 1 |  |  | Scales this node and every node below it. |
 | Masks | Mask | `genMasks` | list | [] |  |  | Keeps a node only where every assigned mask (Masks panel) evaluates to 0.5 or more. |
 | Tree placement | Distribution | `distMode` | Parametric / Uniform / Poisson disk / Ring / Grid / Spiral | uniform |  |  | How Number instances fill the Tree disc. Uniform = area-correct random (r = R*sqrt(u)); Poisson disk = blue noise with a minimum distance. |
-| Tree placement | Position | `distPosition` | 0..1 | 0.5 | yes |  | Normalised distance from the disc centre (0 = centre, 1 = edge), with variance. |
-| Tree placement | Rotation | `distRotation` | 0..1 | 0 | yes |  | Normalised angle around the centre (0..1 = 0..360 degrees), with variance. |
+| Tree placement | Position | `distPosition` | 0..1 | 0.5 |  |  | Normalised distance from the disc centre (0 = centre, 1 = edge), with variance. |
+| Tree placement | Rotation | `distRotation` | 0..1 | 0 |  |  | Normalised angle around the centre (0..1 = 0..360 degrees), with variance. |
 | Tree placement | Min distance | `distMinDistance` | 0..1000 (slider 0..10) m | 0.5 |  |  | Minimum distance between first-generation elements placed on the ground. |
 | Tree placement | Splay | `distSplay` | 0..85 ° | 0 |  |  | Outward tilt reached at the disc edge (ferns, bushes). Ignored when Unify child orientation is on. |
 
@@ -843,12 +843,12 @@ Procedural branches grown along parent skeletons with phyllotaxis, whorls, bifur
 | Material | Material | `barkMaterials` | list | [curve] |  |  | Materials of the branches. Each branch picks a row by weight. Inherited uses the material of the parent. |
 | Extensions | Extension material | `extensionMaterials` | list | [curve] |  |  | Materials of the branches. Each branch picks a row by weight. Inherited uses the material of the parent. |
 | Material | Tint | `materialTint` | color | [1, 1, 1, 1] |  |  | Colour multiplied onto the material. |
-| Material | Variation | `materialVariation` | 0..1 | 0 | yes |  | How much the material variation colours are applied. |
+| Material | Variation | `materialVariation` | 0..1 | 0 |  |  | How much the material variation colours are applied. |
 | Blend | Base blend | `blendBase` | 0..1 | 0 |  | yes | Blends the material towards the parent at the base. |
 | Blend | Height blend | `blendHeight` | 0..1 | 0 |  |  | Blends the material along the height. |
-| Season | Start offset | `seasonStartOffset` | -1..1 (slider -1..1) | 0 | yes | yes | Season start offset: 0 = the transition follows the Season slider immediately, positive values delay it, negative values start it earlier. Variance spreads it per element; the curve runs along the parent. |
-| Season | Time scale | `seasonTimeScale` | 0..10 (slider 0..2) | 1 | yes | yes | Season time scale: 1 = one slider sweep is one year of this node; 2 = twice as fast, 0 = never changes. |
-| Season | Descendant offset | `seasonDescendantOffset` | -1..1 (slider -1..1) | 0 | yes |  | Season descendant offset: shifts the transition of this node AND of every node below it (positive = later). Use it so that thin twigs change after the trunk. |
+| Season | Start offset | `seasonStartOffset` | -1..1 (slider -1..1) | 0 |  | yes | Season start offset: 0 = the transition follows the Season slider immediately, positive values delay it, negative values start it earlier. Variance spreads it per element; the curve runs along the parent. |
+| Season | Time scale | `seasonTimeScale` | 0..10 (slider 0..2) | 1 |  | yes | Season time scale: 1 = one slider sweep is one year of this node; 2 = twice as fast, 0 = never changes. |
+| Season | Descendant offset | `seasonDescendantOffset` | -1..1 (slider -1..1) | 0 |  |  | Season descendant offset: shifts the transition of this node AND of every node below it (positive = later). Use it so that thin twigs change after the trunk. |
 | Season | Gravity | `seasonGravity` | -1..1 (slider 0..1) | 0 |  | yes | Season gravity: the branches droop by this amount times their transition value while their material changes (0 = no droop). |
 
 ### Tab: Animation
@@ -965,8 +965,8 @@ Lightweight spine-only structural guides for attaching foliage or child branches
 | More | Size scalar | `sizeScalar` | 0.01..100 (slider 0.01..5) | 1 |  |  | Scales this node and every node below it. |
 | Masks | Mask | `genMasks` | list | [] |  |  | Keeps a node only where every assigned mask (Masks panel) evaluates to 0.5 or more. |
 | Tree placement | Distribution | `distMode` | Parametric / Uniform / Poisson disk / Ring / Grid / Spiral | uniform |  |  | How Number instances fill the Tree disc. Uniform = area-correct random (r = R*sqrt(u)); Poisson disk = blue noise with a minimum distance. |
-| Tree placement | Position | `distPosition` | 0..1 | 0.5 | yes |  | Normalised distance from the disc centre (0 = centre, 1 = edge), with variance. |
-| Tree placement | Rotation | `distRotation` | 0..1 | 0 | yes |  | Normalised angle around the centre (0..1 = 0..360 degrees), with variance. |
+| Tree placement | Position | `distPosition` | 0..1 | 0.5 |  |  | Normalised distance from the disc centre (0 = centre, 1 = edge), with variance. |
+| Tree placement | Rotation | `distRotation` | 0..1 | 0 |  |  | Normalised angle around the centre (0..1 = 0..360 degrees), with variance. |
 | Tree placement | Min distance | `distMinDistance` | 0..1000 (slider 0..10) m | 0.5 |  |  | Minimum distance between first-generation elements placed on the ground. |
 | Tree placement | Splay | `distSplay` | 0..85 ° | 0 |  |  | Outward tilt reached at the disc edge (ferns, bushes). Ignored when Unify child orientation is on. |
 
@@ -1145,7 +1145,7 @@ Lightweight spine-only structural guides for attaching foliage or child branches
 | Mapping | Rotate 90° | `uvRotate` | bool | false |  |  | Swaps U and V (turns the texture a quarter turn). |
 | U | Absolute | `uvUAbsolute` | 0..64 (slider 0..8) | 0 |  |  | Texture copies around the branch regardless of its thickness. The total is always a whole number, at least 1. |
 | U | + Relative | `uvURelative` | 0..16 (slider 0..4) | 1 |  |  | Extra copies per metre of circumference, so thick branches get more (1 = one copy per metre of girth, the classic world-size tiling). |
-| U | Offset | `uvOffsetU` | -10..10 | 0 | yes |  | Turns the texture around the branch (in copies). The variance turns every branch by a random amount, so the seam faces a different way. |
+| U | Offset | `uvOffsetU` | -10..10 | 0 |  |  | Turns the texture around the branch (in copies). The variance turns every branch by a random amount, so the seam faces a different way. |
 | Fractional | Enable | `uvFractional` | bool | false |  |  | Allow a fractional number of copies around the branch. The texture no longer closes on itself, so a seam can show. |
 | Fractional | Auto | `uvFractionalAuto` | bool | false |  |  | Uses the same texel density as the parent branch (copies per metre of girth). A seam may appear. |
 | Fractional | Value | `uvFractionalValue` | 0.01..64 (slider 0.01..8) | 1 |  |  | Free number of copies around the branch; Absolute and Relative are ignored. |
@@ -1156,7 +1156,7 @@ Lightweight spine-only structural guides for attaching foliage or child branches
 | V | Scale | `uvScaleV` | 0.01..100 (slider 0.01..10) | 1 |  |  | Absolute: V copies per metre. Relative (keep aspect ratio): multiplies the density. Relative: the number of copies along the branch. |
 | V | Skew correction | `uvSkew` | 0..1 | 0 |  |  | Compensates the narrowing or widening of a tapering branch (0 = the texture tapers with it, 1 = it keeps its proportions everywhere). |
 | V | Pinch | `uvPinch` | 0..1 | 0.25 |  |  | Stops the texture from racing along the last stretch of a pointed tip (higher values keep the radius used for V further from zero). |
-| V | Offset | `uvOffsetV` | -10..10 | 0 | yes |  | Moves the texture along the branch (in copies). The variance starts every branch at a random V. |
+| V | Offset | `uvOffsetV` | -10..10 | 0 |  |  | Moves the texture along the branch (in copies). The variance starts every branch at a random V. |
 | Tiling | Optimize segments | `uvOptimize` | bool | false |  |  | Avoids rings that are very close together near a patch seam (or a whole V number): the seam moves onto a ring within the V tolerance instead of adding one. |
 | Tiling | V tolerance | `uvVTolerance` | 0..0.5 | 0.1 |  |  | How close (in V) a ring must be to a whole number to be moved onto it while Optimize segments is on. |
 | Tiling | Create seams | `uvCreateSeams` | bool | false |  |  | Cuts real geometry (doubled ring vertices) at every whole U tile border so each tile around the branch is its own UV island: the branch texture can then sit in an atlas without resolution loss. Positions and normals stay continuous across the cut (the mesh is still watertight when welded). |
@@ -1239,12 +1239,12 @@ Lightweight spine-only structural guides for attaching foliage or child branches
 |---|---|---|---|---|---|---|---|
 | Material | Material | `material` | None |  |  |  | Material (or Material Set) used for this node; empty = the default for the node type. |
 | Material | Tint | `materialTint` | color | [1, 1, 1, 1] |  |  | Colour multiplied onto the material. |
-| Material | Variation | `materialVariation` | 0..1 | 0 | yes |  | How much the material variation colours are applied. |
+| Material | Variation | `materialVariation` | 0..1 | 0 |  |  | How much the material variation colours are applied. |
 | Blend | Base blend | `blendBase` | 0..1 | 0 |  | yes | Blends the material towards the parent at the base. |
 | Blend | Height blend | `blendHeight` | 0..1 | 0 |  |  | Blends the material along the height. |
-| Season | Start offset | `seasonStartOffset` | -1..1 (slider -1..1) | 0 | yes | yes | Season start offset: 0 = the transition follows the Season slider immediately, positive values delay it, negative values start it earlier. Variance spreads it per element; the curve runs along the parent. |
-| Season | Time scale | `seasonTimeScale` | 0..10 (slider 0..2) | 1 | yes | yes | Season time scale: 1 = one slider sweep is one year of this node; 2 = twice as fast, 0 = never changes. |
-| Season | Descendant offset | `seasonDescendantOffset` | -1..1 (slider -1..1) | 0 | yes |  | Season descendant offset: shifts the transition of this node AND of every node below it (positive = later). Use it so that thin twigs change after the trunk. |
+| Season | Start offset | `seasonStartOffset` | -1..1 (slider -1..1) | 0 |  | yes | Season start offset: 0 = the transition follows the Season slider immediately, positive values delay it, negative values start it earlier. Variance spreads it per element; the curve runs along the parent. |
+| Season | Time scale | `seasonTimeScale` | 0..10 (slider 0..2) | 1 |  | yes | Season time scale: 1 = one slider sweep is one year of this node; 2 = twice as fast, 0 = never changes. |
+| Season | Descendant offset | `seasonDescendantOffset` | -1..1 (slider -1..1) | 0 |  |  | Season descendant offset: shifts the transition of this node AND of every node below it (positive = later). Use it so that thin twigs change after the trunk. |
 
 ### Tab: Animation
 
@@ -1285,7 +1285,7 @@ Lightweight spine-only structural guides for attaching foliage or child branches
 
 | Section | Parameter | id | Range | Default | Var | Curve | Meaning |
 |---|---|---|---|---|---|---|---|
-| Leaves | Use actual size | `leafUseActualSize` | bool | false |  |  | Ignore Size and use the mesh at the real size it was authored at (cards keep Width × Height). |
+| Leaves | Cutout size | `leafSizeMode` | Normalised / Cutout real size / Texture square | normalised |  |  | Normalised: a cutout gives only the shape and aspect ratio; Height × Size is the leaf height and Width is an aspect multiplier (1 = the outline aspect), however large the outline was drawn. Cutout real size: ignores Size and uses the size the cutout was authored at. Texture square: the whole texture square is Width × Height (projects made before this option). |
 | Leaves | Size | `leafSize` | 0.001..20 (slider 0.001..3) | 1 | yes | yes | Scale of the leaf (the mesh is treated as a unit mesh of Width × Height). A curve varies it along the parent. |
 | Leaves | +% of parent | `leafSizeParent` | 0..500 (slider 0..100) % | 0 |  |  | Adds this percentage of the parent branch length to Size, so leaves grow with their parent. |
 | Leaves | Weld | `leafWeld` | bool | false |  |  | Place leaves on the skin of the parent tube instead of on its centre line. |
@@ -1317,7 +1317,7 @@ Existing Leaf tabs (Generation, Skin, Forces, Orientation, Material, Lighting, W
 * **3D anchor style.** *Match parent* uses the parent's own frame (incl. twist) for the outward direction; *Legacy* uses a world-up based frame (use it for leaves on leaves).
 * **Anchors** (Unification, Sensitivity → Parent). Chain = base positions of the ancestors, highest first, ending with the parent: *Global* = first entry (where the highest ancestor meets the ground), *Deep* = second entry, *Intermediate* = middle entry, *Local* = the parent's base, *None* = off. Chains travel with the structure (`StructureData.lineage`, published by Trunk / Branch / Root / Spine / Split / Knot / Leaf); without it the chain only holds the parent.
 * **Unification** turns the leaf axis fully to the direction anchor → attachment point, replacing the Orientation-tab angle; Fold, Align and the rest then adjust it.
-* **Size.** The card / mesh is a unit mesh of Width × Height; Size scales it, *+% of parent* adds that share of the parent branch length to Size. *Use actual size* ignores both and uses the cutout mesh at its authored size (cards keep Width × Height).
+* **Size.** *Cutout size* decides what Width × Height mean for a cutout mesh. *Normalised* (default for new leaves): the cutout gives only the shape and aspect ratio of its outline, whatever its size in the texture; the leaf is Height × Size tall and Height × Size × outline aspect wide, and Width is an aspect multiplier (Width / 0.3, so the default keeps the outline aspect). *Cutout real size* ignores Size and uses the cutout at its authored size (boundsMeters). *Texture square* maps the whole texture square to Width × Height (leaves made before this option). Size scales the leaf, *+% of parent* adds that share of the parent branch length to Size (not with Cutout real size).
 * **Weld** moves the base from the parent's spine onto its skin (radius at the attachment, in the leaf's outward direction). Parents thinner than 1.5 mm (leaves, fronds) have no skin: the weld fails and *Keep failed welds* decides whether the leaf stays on the spine or is dropped.
 * **Cross** adds a copy of every card turned 90° about the leaf axis at the same position.
 * **Flip / Initial orientation.** Flip mirrors a random half of the leaves across local Y. With Flip off, *Classic* mirrors leaves on the left side of the parent; *Synchronized* (default, identical to older projects) never mirrors. The side (±1) comes from this node's Interval / Phyllotaxy placement (alternating per slot), else from the parent's `side` skeleton attribute (written by Branch placed with Interval / Phyllotaxy), else it is random per leaf. Mirrored leaves get reversed winding; *Fix winding* flips triangles that disagree with their normals after all deformation.
@@ -1327,16 +1327,16 @@ Existing Leaf tabs (Generation, Skin, Forces, Orientation, Material, Lighting, W
 
 | Section | Parameter | id | Range | Default | Var | Curve | Meaning |
 |---|---|---|---|---|---|---|---|
-| Deformation | Height | `deformHeight` | -1..1 (slider -0.1..0.1) m | 0 | yes | yes | Pushes vertices along their normals by the Height map of the leaf’s material (mid grey = no change). Needs a Height texture in the material. |
-| Deformation | Fold | `deformFold` | -90..90 ° | 0 | yes | yes | Folds both halves of the leaf lengthwise about its Y axis. Negative folds down, positive folds up. |
-| Deformation | Curl | `deformCurl` | -180..180 ° | 0 | yes | yes | Curls the leaf around its X axis: the total angle between base and tip. |
-| Deformation | Twist | `deformTwist` | -360..360 ° | 0 | yes | yes | Twists the leaf about its Y axis. The farther a vertex is from the X axis, the larger its rotation. |
-| Vertex | Amount | `vertexAmount` | 0..1 (slider 0..0.1) m | 0 | yes | yes | Strength of the random per-vertex offset (noise in the leaf’s local space). |
+| Deformation | Height | `deformHeight` | -1..1 (slider -0.1..0.1) m | 0 |  | yes | Pushes vertices along their normals by the Height map of the leaf’s material (mid grey = no change). Needs a Height texture in the material. |
+| Deformation | Fold | `deformFold` | -90..90 ° | 0 |  | yes | Folds both halves of the leaf lengthwise about its Y axis. Negative folds down, positive folds up. |
+| Deformation | Curl | `deformCurl` | -180..180 ° | 0 |  | yes | Curls the leaf around its X axis: the total angle between base and tip. |
+| Deformation | Twist | `deformTwist` | -360..360 ° | 0 |  | yes | Twists the leaf about its Y axis. The farther a vertex is from the X axis, the larger its rotation. |
+| Vertex | Amount | `vertexAmount` | 0..1 (slider 0..0.1) m | 0 |  | yes | Strength of the random per-vertex offset (noise in the leaf’s local space). |
 | Vertex | Noise | `vertexNoise` | 0.1..50 (slider 0.1..10) | 2 |  |  | Tightness of the vertex noise: higher values make smaller, more localized bumps. |
 | Vertex | Seed | `vertexSeed` | seed | 0 |  |  | “Seed” in Deformation › Vertex. |
-| Scale | X | `deformScaleX` | 0.01..10 (slider 0.01..3) | 1 | yes | yes | Scales each leaf along its local X axis. The attachment point stays fixed. |
-| Scale | Y | `deformScaleY` | 0.01..10 (slider 0.01..3) | 1 | yes | yes | Scales each leaf along its local Y axis. The attachment point stays fixed. |
-| Scale | Z | `deformScaleZ` | 0.01..10 (slider 0.01..3) | 1 | yes | yes | Scales each leaf along its local Z axis. The attachment point stays fixed. |
+| Scale | X | `deformScaleX` | 0.01..10 (slider 0.01..3) | 1 |  | yes | Scales each leaf along its local X axis. The attachment point stays fixed. |
+| Scale | Y | `deformScaleY` | 0.01..10 (slider 0.01..3) | 1 |  | yes | Scales each leaf along its local Y axis. The attachment point stays fixed. |
+| Scale | Z | `deformScaleZ` | 0.01..10 (slider 0.01..3) | 1 |  | yes | Scales each leaf along its local Z axis. The attachment point stays fixed. |
 
 ## Leaf (`generator.leaf`) - Resolution tab
 
@@ -1362,9 +1362,9 @@ Existing Leaf tabs (Generation, Skin, Forces, Orientation, Material, Lighting, W
 | Anchor shift | Amount | `lightAnchorAmount` | 0..100 (slider 0..10) m | 0 |  |  | Length of the range the anchor can be moved up by Position. |
 | Normals | Puffiness | `lightPuffiness` | 0..1 | 0 |  |  | Spherizes the normals around the centre of each leaf. Applied after all other normal edits. |
 | Normals | Unify | `lightUnify` | 0..1 | 0 |  |  | Blends every normal of a leaf towards the average normal direction. |
-| Adjustments | Up | `lightUp` | -180..180 ° | 0 | yes |  | Rotates the normals (not the geometry) about the leaf’s local X axis. Use the variance to jumble clusters. |
-| Adjustments | Right | `lightRight` | -180..180 ° | 0 | yes |  | Rotates the normals (not the geometry) about the leaf’s local Y axis. Use the variance to jumble clusters. |
-| Adjustments | Out | `lightOut` | -180..180 ° | 0 | yes |  | Rotates the normals (not the geometry) about the leaf’s local Z axis. Use the variance to jumble clusters. |
+| Adjustments | Up | `lightUp` | -180..180 ° | 0 |  |  | Rotates the normals (not the geometry) about the leaf’s local X axis. Use the variance to jumble clusters. |
+| Adjustments | Right | `lightRight` | -180..180 ° | 0 |  |  | Rotates the normals (not the geometry) about the leaf’s local Y axis. Use the variance to jumble clusters. |
+| Adjustments | Out | `lightOut` | -180..180 ° | 0 |  |  | Rotates the normals (not the geometry) about the leaf’s local Z axis. Use the variance to jumble clusters. |
 | Normals | World up | `lightWorldUp` | 0..1 | 0 |  |  | Forces the normals upwards (even grass-like lighting). Overrides puffiness and the adjustments. |
 | Ambient occlusion | Strength | `aoStrength` | 0..1 | 0.5 |  | yes | Strength of the baked vertex ambient occlusion. |
 | Ambient occlusion | Depth | `aoDepth` | 0..1 | 0.5 |  |  | Depth of the ambient-occlusion darkening towards the centre of the crown. |
@@ -1462,7 +1462,7 @@ Surface details welded onto branches and trunks: knots, lumps and gashes with an
 | Common | Pass | `pass` | 1..99 | 1 |  | Generators compute in pass order. A node cannot have a lower pass than any of its ancestors. |
 | Common | Rotation | `rotationOffset` | -180..180 ° | 0 | yes | Rotates all nodes around the parent spine as a group. Variance jumbles the rotation per parent. |
 | Common | Position | `positionOffset` | -0.5..0.5 | 0 | yes | Shifts all nodes along the parent (fraction of its length). Variance shifts every parent differently. |
-| Common | Sink | `sink` | -5..5 (slider -1..1) m | 0 | yes | Start offset of the nodes into (+) or out of (-) the parent; sinks trunks under the ground. |
+| Common | Sink | `sink` | -5..5 (slider -1..1) m | 0 |  | Start offset of the nodes into (+) or out of (-) the parent; sinks trunks under the ground. |
 | Common | Pruning | `pruningCurve` | curve | curve |  | Runs over the parent from First (left) to Last (right). Nodes are removed where the curve is below 0.5. |
 | Common | Seed | `seed` | seed | 0 |  | Random seed. Change it to get a different variation of the same settings. |
 | Knockout | Amount | `knockout` | 0..1 | 0 |  | Randomly removes this share of the nodes after the mode has placed them. The curve varies it along the parent. |
@@ -1524,8 +1524,8 @@ Surface details welded onto branches and trunks: knots, lumps and gashes with an
 |---|---|---|---|---|---|---|
 | Inner | Material | `innerMaterials` | rows of Material / Weight / UV Area | one row |  | Materials of the Inner section; each knot picks a row by weight. Inherited uses the parent material. The gear button on a row opens the UV Area. |
 | Core | Material | `coreMaterials` | rows of Material / Weight / UV Area | one row |  | Materials of the Core, usually a cut-branch material; each knot picks a row by weight. None or Inherited uses the parent material. |
-| Season | Start offset | `seasonStartOffset` | -1..1 (slider -1..1) | 0 | yes | Season start offset: 0 = the transition follows the Season slider immediately, positive values delay it, negative values start it earlier. Variance spreads it per element; the curve runs along the parent. |
-| Season | Time scale | `seasonTimeScale` | 0..10 (slider 0..2) | 1 | yes | Season time scale: 1 = one slider sweep is one year of this node; 2 = twice as fast, 0 = never changes. |
+| Season | Start offset | `seasonStartOffset` | -1..1 (slider -1..1) | 0 |  | Season start offset: 0 = the transition follows the Season slider immediately, positive values delay it, negative values start it earlier. Variance spreads it per element; the curve runs along the parent. |
+| Season | Time scale | `seasonTimeScale` | 0..10 (slider 0..2) | 1 |  | Season time scale: 1 = one slider sweep is one year of this node; 2 = twice as fast, 0 = never changes. |
 
 ### Tab: Segments
 
@@ -1609,7 +1609,7 @@ Flat patches projected onto the skin of a trunk, branch or root with their own m
 | Common | Pass | `pass` | 1..99 | 1 |  | Generators compute in pass order. A node cannot have a lower pass than any of its ancestors. |
 | Common | Rotation | `rotationOffset` | -180..180 ° | 0 | yes | Rotates all nodes around the parent spine as a group. Variance jumbles the rotation per parent. |
 | Common | Position | `positionOffset` | -0.5..0.5 | 0 | yes | Shifts all nodes along the parent (fraction of its length). Variance shifts every parent differently. |
-| Common | Sink | `sink` | -5..5 (slider -1..1) m | 0 | yes | Start offset of the nodes into (+) or out of (-) the parent; sinks trunks under the ground. |
+| Common | Sink | `sink` | -5..5 (slider -1..1) m | 0 |  | Start offset of the nodes into (+) or out of (-) the parent; sinks trunks under the ground. |
 | Common | Pruning | `pruningCurve` | curve | curve |  | Runs over the parent from First (left) to Last (right). Nodes are removed where the curve is below 0.5. |
 | Common | Seed | `seed` | seed | 0 |  | Random seed. Change it to get a different variation of the same settings. |
 | Knockout | Amount | `knockout` | 0..1 | 0 |  | Randomly removes this share of the nodes after the mode has placed them. The curve varies it along the parent. |
@@ -1668,8 +1668,8 @@ Flat patches projected onto the skin of a trunk, branch or root with their own m
 | Vertex Color | Seamless | `vcSeamless` | bool | false |  | The colour at the attach point equals the parent colour exactly and blends into the item's own colour over its first quarter (needs the parent to be meshed first; falls back to the own colour otherwise). |
 | Vertex Color | Profile | `vcProfile` | curve | curve |  | Strength of the Mode along the item (left: base, right: tip). 1 = full effect, 0 = the inherited colour. Use it for lighter young twigs, darker trunk bases or leaf tips. |
 | Vertex Color | Parent curve | `vcParentCurve` | curve | curve |  | Strength of the Mode by the position of the attach point on the parent (left: parent base, right: parent tip); a frond runs along its parent, so it follows the curve along it. Ignored without a parent. |
-| Season | Start offset | `seasonStartOffset` | -1..1 (slider -1..1) | 0 | yes | Season start offset: 0 = the transition follows the Season slider immediately, positive values delay it, negative values start it earlier. Variance spreads it per element; the curve runs along the parent. |
-| Season | Time scale | `seasonTimeScale` | 0..10 (slider 0..2) | 1 | yes | Season time scale: 1 = one slider sweep is one year of this node; 2 = twice as fast, 0 = never changes. |
+| Season | Start offset | `seasonStartOffset` | -1..1 (slider -1..1) | 0 |  | Season start offset: 0 = the transition follows the Season slider immediately, positive values delay it, negative values start it earlier. Variance spreads it per element; the curve runs along the parent. |
+| Season | Time scale | `seasonTimeScale` | 0..10 (slider 0..2) | 1 |  | Season time scale: 1 = one slider sweep is one year of this node; 2 = twice as fast, 0 = never changes. |
 
 ### Decal geometry (T15)
 
@@ -1735,7 +1735,7 @@ Thin flaps that stand off a trunk or branch: fungus shelves, moss and lichen fla
 | Common | Pass | `pass` | 1..99 | 1 |  | Generators compute in pass order. A node cannot have a lower pass than any of its ancestors. |
 | Common | Rotation | `rotationOffset` | -180..180 ° | 0 | yes | Rotates all nodes around the parent spine as a group. Variance jumbles the rotation per parent. |
 | Common | Position | `positionOffset` | -0.5..0.5 | 0 | yes | Shifts all nodes along the parent (fraction of its length). Variance shifts every parent differently. |
-| Common | Sink | `sink` | -5..5 (slider -1..1) m | 0 | yes | Start offset of the nodes into (+) or out of (-) the parent; sinks trunks under the ground. |
+| Common | Sink | `sink` | -5..5 (slider -1..1) m | 0 |  | Start offset of the nodes into (+) or out of (-) the parent; sinks trunks under the ground. |
 | Common | Pruning | `pruningCurve` | curve | curve |  | Runs over the parent from First (left) to Last (right). Nodes are removed where the curve is below 0.5. |
 | Common | Seed | `seed` | seed | 0 |  | Random seed. Change it to get a different variation of the same settings. |
 | Knockout | Amount | `knockout` | 0..1 | 0 |  | Randomly removes this share of the nodes after the mode has placed them. The curve varies it along the parent. |
@@ -1815,8 +1815,8 @@ Thin flaps that stand off a trunk or branch: fungus shelves, moss and lichen fla
 | Vertex Color | Seamless | `vcSeamless` | bool | false |  | The colour at the attach point equals the parent colour exactly and blends into the item's own colour over its first quarter (needs the parent to be meshed first; falls back to the own colour otherwise). |
 | Vertex Color | Profile | `vcProfile` | curve | curve |  | Strength of the Mode along the item (left: base, right: tip). 1 = full effect, 0 = the inherited colour. Use it for lighter young twigs, darker trunk bases or leaf tips. |
 | Vertex Color | Parent curve | `vcParentCurve` | curve | curve |  | Strength of the Mode by the position of the attach point on the parent (left: parent base, right: parent tip); a frond runs along its parent, so it follows the curve along it. Ignored without a parent. |
-| Season | Start offset | `seasonStartOffset` | -1..1 (slider -1..1) | 0 | yes | Season start offset: 0 = the transition follows the Season slider immediately, positive values delay it, negative values start it earlier. Variance spreads it per element; the curve runs along the parent. |
-| Season | Time scale | `seasonTimeScale` | 0..10 (slider 0..2) | 1 | yes | Season time scale: 1 = one slider sweep is one year of this node; 2 = twice as fast, 0 = never changes. |
+| Season | Start offset | `seasonStartOffset` | -1..1 (slider -1..1) | 0 |  | Season start offset: 0 = the transition follows the Season slider immediately, positive values delay it, negative values start it earlier. Variance spreads it per element; the curve runs along the parent. |
+| Season | Time scale | `seasonTimeScale` | 0..10 (slider 0..2) | 1 |  | Season time scale: 1 = one slider sweep is one year of this node; 2 = twice as fast, 0 = never changes. |
 
 ### Fin geometry (T15)
 

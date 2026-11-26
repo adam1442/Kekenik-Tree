@@ -1357,6 +1357,9 @@ export function splitHelperParams(): ParamDef[] {
 
 // ---- leaf-like generators -----------------------------------------------
 
+/** Default of the leaf Width; with a normalised cutout the Width / this value is the aspect multiplier. */
+export const LEAF_WIDTH_DEFAULT = 0.3;
+
 export function leafSkinParams(): ParamDef[] {
   const g = section('Skin', 'Geometry');
   const s = section('Skin', 'Size');
@@ -1368,7 +1371,7 @@ export function leafSkinParams(): ParamDef[] {
     cl.float('clusterAngle', 'Spread', 25, { min: 0, max: 180, unit: '°' }),
     g.enumOf('geometry', 'Geometry', 'Card', ['Card', 'Mesh']),
     g.bool('twoSided', 'Two-sided', true),
-    s.float('width', 'Width', 0.3, { min: 0.001, max: 20, softMax: 2, unit: 'm', variance: 0.1, curve: true }),
+    s.float('width', 'Width', LEAF_WIDTH_DEFAULT, { min: 0.001, max: 20, softMax: 2, unit: 'm', variance: 0.1, curve: true, tooltip: 'Card width. With a Normalised cutout it is an aspect multiplier: the leaf is Height × outline aspect wide, scaled by Width / 0.3 (the default 0.3 keeps the outline aspect).' }),
     s.float('height', 'Height', 0.5, { min: 0.001, max: 20, softMax: 2, unit: 'm', variance: 0.1, curve: true }),
     c.enumOf('cardType', 'Type', 'Curved', ['Quad', 'Curved', 'Bent']),
     c.enumOf('outline', 'Outline', 'Rect', ['Rect', 'Oval', 'Pointed', 'Heart'], { tooltip: 'Blade outline of Mesh geometry (cards use the texture opacity).' }),

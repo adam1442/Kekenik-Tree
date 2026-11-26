@@ -93,6 +93,7 @@ describe('contour generation on synthetic masks', () => {
     const warnings = checkUvWarnings({
       ...createDefaultCutoutMesh('c1', 'C1'),
       outline,
+      userPoints: [],
       interiorPoints: [],
     });
     expect(warnings.selfIntersectingEdges).toHaveLength(0);
@@ -181,7 +182,7 @@ describe('triangulation validity (no overlaps or inversions)', () => {
 
 describe('LOD simplification & decreasing vertex counts', () => {
   it('produces High >= Med >= Low vertex and face counts and supports step adjustments', () => {
-    const cutout = createReferenceClusterCutout('ref1', 'Oak_English_Cluster_1', 'cluster', 2);
+    const cutout = createReferenceClusterCutout('ref1', 'Oak_English_Cluster_1', 'cluster');
     const high = lodCounts(cutout.lods.high);
     const med = lodCounts(cutout.lods.med);
     const low = lodCounts(cutout.lods.low);
@@ -213,7 +214,7 @@ describe('mirror, straighten, anchors, paint & UV warnings', () => {
       [0.12, 0.7],
       [0.08, 0.3],
     ];
-    cutout.interiorPoints = [[0.25, 0.5]];
+    cutout.userPoints = [[0.25, 0.5]];
     mirrorCutoutOutline(cutout, 0.5);
 
     expect(signedPolygonArea(cutout.outline)).toBeGreaterThan(0);
@@ -226,7 +227,7 @@ describe('mirror, straighten, anchors, paint & UV warnings', () => {
       expect(hasMatch).toBe(true);
     }
     // Interior point at u=0.25 must also have a twin at u=0.75
-    expect(cutout.interiorPoints.some(([u, v]) => Math.abs(u - 0.75) < 1e-4 && Math.abs(v - 0.5) < 1e-4)).toBe(true);
+    expect(cutout.userPoints.some(([u, v]) => Math.abs(u - 0.75) < 1e-4 && Math.abs(v - 0.5) < 1e-4)).toBe(true);
   });
 
   it('detects out-of-bounds UV vertices, self-intersecting edges, and overlapping cutouts', () => {
@@ -266,7 +267,7 @@ describe('mirror, straighten, anchors, paint & UV warnings', () => {
   });
 
   it('applies straighten linearization, anchors, and paint brush strokes', () => {
-    const cutout = createReferenceClusterCutout('c', 'C', 'leaf', 2);
+    const cutout = createReferenceClusterCutout('c', 'C', 'leaf');
     cutout.straightenAxis = [
       [0.47, 0],
       [0.62, 0.5],
@@ -280,9 +281,10 @@ describe('mirror, straighten, anchors, paint & UV warnings', () => {
     ]);
 
     addAnchor(cutout, [0.5, 0.8]);
-    expect(cutout.anchors).toHaveLength(3);
+    expect(cutout.anchors).toHaveLength(1);
     resetAnchors(cutout);
-    expect(cutout.anchors).toHaveLength(2);
+    // K10: the default of the Anchors tool is no anchors (SpeedTree: "Reset the anchors to default (none)")
+    expect(cutout.anchors).toHaveLength(0);
 
     clearOrFillPaintLayer(cutout, 'mask', false);
     expect(cutout.paint.vertexMask.every((v) => v === 0)).toBe(true);
@@ -296,7 +298,7 @@ describe('mirror, straighten, anchors, paint & UV warnings', () => {
 
 describe('runtime geometry builder, LeafCard integration & serialization round-trip', () => {
   it('builds MeshData with positions, UVs, wind weights, paint attributes, and valid OBJ export', () => {
-    const cutout = createReferenceClusterCutout('cut1', 'Oak_Cutout', 'leaf', 2);
+    const cutout = createReferenceClusterCutout('cut1', 'Oak_Cutout', 'leaf');
     cutout.settings.tessAmount = 0.4;
     applyTessellationSettings(cutout);
 
@@ -319,7 +321,7 @@ describe('runtime geometry builder, LeafCard integration & serialization round-t
   });
 
   it('integrates with buildLeafMesh to replace quad cards with tight cutout polygons', () => {
-    const cutout = createReferenceClusterCutout('cut_leaf', 'Leaf_Cutout', 'leaf', 2);
+    const cutout = createReferenceClusterCutout('cut_leaf', 'Leaf_Cutout', 'leaf');
     const baseCard: LeafCard = {
       origin: [0, 0, 1],
       axis: [0, 1, 0],
@@ -351,7 +353,7 @@ describe('runtime geometry builder, LeafCard integration & serialization round-t
 
   it('round-trips cutoutMeshes and uvAreas through ProjectFile encode/decode', () => {
     const meta = defaultMeta(42);
-    const cutout = createReferenceClusterCutout('c_rt', 'Saved_Cutout', 'leaf', 2);
+    const cutout = createReferenceClusterCutout('c_rt', 'Saved_Cutout', 'leaf');
     meta.cutoutMeshes = [cutout];
     meta.uvAreas = [
       {

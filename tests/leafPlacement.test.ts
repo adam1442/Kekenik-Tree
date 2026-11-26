@@ -320,9 +320,9 @@ describe('Leaf node', () => {
     expect(big).toBeGreaterThan(small);
   });
 
-  it('Use actual size ignores Size; +% of parent grows the leaf', () => {
-    const a = mesh(run('generator.leaf', { ...BASE, leafSize: 1, leafUseActualSize: true }));
-    const b = mesh(run('generator.leaf', { ...BASE, leafSize: 4, leafUseActualSize: true }));
+  it('Cutout real size (was Use actual size) ignores Size; +% of parent grows the leaf', () => {
+    const a = mesh(run('generator.leaf', { ...BASE, leafSize: 1, leafSizeMode: 'cutout-real-size' }));
+    const b = mesh(run('generator.leaf', { ...BASE, leafSize: 4, leafSizeMode: 'cutout-real-size' }));
     expect(Array.from(a.positions)).toEqual(Array.from(b.positions));
     const plain = extent(mesh(run('generator.leaf', { ...BASE })));
     const pct = extent(mesh(run('generator.leaf', { ...BASE, leafSizeParent: 50 })));

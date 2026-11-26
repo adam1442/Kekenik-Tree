@@ -35,7 +35,7 @@ const refs = (...ids: string[]): { id: string }[] => ids.map((id) => ({ id }));
 function cutout(id: string, materialId: string, outline: [number, number][] = [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]]): CutoutMesh {
   const c = createDefaultCutoutMesh(id, `Mesh ${id}`, materialId);
   c.outline = outline;
-  c.interiorPoints = [];
+  c.userPoints = [];
   rebuildCutoutLods(c);
   return c;
 }

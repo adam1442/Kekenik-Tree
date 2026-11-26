@@ -26,7 +26,7 @@ type P2 = [number, number];
 function makeCutout(id: string, anchors: { uv: P2; handle: P2 }[]): CutoutMesh {
   const c = createDefaultCutoutMesh(id, id, 'leaf');
   c.outline = [[0.5, 0], [1, 0.4], [0.5, 1], [0, 0.4]];
-  c.interiorPoints = anchors.map((a) => a.uv);
+  c.userPoints = anchors.map((a) => a.uv);
   c.straightenAxis = [[0.5, 0], [0.5, 1]];
   c.anchors = anchors.map((a, i) => ({ id: `${id}_${i}`, uv: a.uv, handleUv: a.handle }));
   rebuildCutoutLods(c);

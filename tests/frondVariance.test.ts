@@ -179,7 +179,7 @@ describe('Section Variance', () => {
   it('unitMeshFromGeometry reads the painted section ids; an unpainted mesh has none', () => {
     const c = createDefaultCutoutMesh('c', 'c', 'leaf');
     c.outline = [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]];
-    c.interiorPoints = [];
+    c.userPoints = [];
     rebuildCutoutLods(c);
     const build = (): UnitMesh => {
       const g = buildCutoutGeometry(c, 'high', { origin: [0, 0, 0], axis: [0, 1, 0], side: [1, 0, 0], length: 1, width: 1, metric: { w: 1, h: 1 }, applyPanelTransform: false });

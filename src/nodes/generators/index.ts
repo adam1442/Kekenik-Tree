@@ -52,7 +52,7 @@ import { anchorPlacementParams } from './cutoutPlacement';
 import { leafPlacementParams } from './leafPlacementParams';
 import { leafDeformParams, leafDependencyKey, materialHeightKey } from './leafDeformParams';
 import { leafLightingParams } from './leafLightingParams';
-import { migrateLeafParams } from './foliage';
+import { migrateLeafParams, migrateLeafSizeMode } from './foliage';
 import { migrateBranchMaterial, uvDependencyKey } from './uvConfig';
 import { withGenerationMigration } from './generationMigration';
 import { migrateLegacySplitParams } from '@/generators/split';
@@ -296,8 +296,8 @@ const baseNodeDefs: NodeDef[] = [
     description: 'Leaf cards or meshes.',
     statsGroup: 'leaf meshes',
     ports: withChildren,
-    version: 3,
-    migrate: withGenerationMigration(migrateLeafParams),
+    version: 4,
+    migrate: withGenerationMigration((params, fromVersion) => migrateLeafSizeMode(migrateLeafParams(params, fromVersion))),
     params: leafTabs({ number: 6, first: 0.1, last: 1, extend: true, meshAlignment: true }),
     evaluate: withLineage(evaluateLeaf),
     dependencyKey: leafDependencyKey,
@@ -311,8 +311,8 @@ const baseNodeDefs: NodeDef[] = [
     description: 'Leaf cards or meshes merged into one batched mesh per material (fewer draw calls). Always uses the highest detail and has no Mesh LOD offset, vertex-noise seed, Unify or World up.',
     statsGroup: 'leaf meshes',
     ports: withChildren,
-    version: 2,
-    migrate: withGenerationMigration(),
+    version: 3,
+    migrate: withGenerationMigration(migrateLeafSizeMode),
     params: leafTabs({ number: 6, first: 0.1, last: 1, extend: true, meshAlignment: true }, [], true),
     evaluate: withLineage(evaluateBatchedLeaf),
     dependencyKey: leafDependencyKey,

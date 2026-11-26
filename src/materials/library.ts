@@ -9,6 +9,7 @@ import type {
 import type { AssetEntry } from '@/contracts/project';
 import { uid } from '@/core/id';
 import { ATTACH_VERSION, ensureCutoutAttachmentData } from './cutouts/frame';
+import { migrateCutoutTessellation } from './cutouts/tessellation';
 import { createDefaultCutoutMesh, createDefaultUVArea, createReferenceClusterCutout } from './cutouts/ops';
 import { createDisplacementDef } from './displacement';
 import { createMaskDef } from './masks';
@@ -67,7 +68,7 @@ export function defaultMaterials(): MaterialDef[] {
 }
 
 export function defaultCutoutMeshes(): CutoutMesh[] {
-  return [createReferenceClusterCutout('cutout_needle_1', 'Needle_Cluster_1 Cutout', 'cluster', 4)];
+  return [createReferenceClusterCutout('cutout_needle_1', 'Needle_Cluster_1 Cutout', 'cluster')];
 }
 
 /**
@@ -120,7 +121,10 @@ export class MaterialLibrary implements MaterialSource {
     }
     m.uvAreas ??= [];
     // Projects authored before attachment frames get the fallback axis / ordered anchors silently.
-    for (const c of m.cutoutMeshes) if (c.attachVersion !== ATTACH_VERSION) ensureCutoutAttachmentData(c);
+    for (const c of m.cutoutMeshes) {
+      migrateCutoutTessellation(c);
+      if (c.attachVersion !== ATTACH_VERSION) ensureCutoutAttachmentData(c);
+    }
     // Materials own an ordered mesh list (index 0 = Primary); projects saved before that get it derived here.
     reconcileMaterialMeshes(m.materials, m.cutoutMeshes);
     return m;
