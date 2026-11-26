@@ -119,3 +119,29 @@ export function forkSectionMarkdown(rows: readonly ForkSectionRow[], parameters:
     '',
   ].join('\n');
 }
+
+/** One line of the "Crotch twist" section: the ring-grid twist and fold metrics of a controlled fork (see `crotchTwist.ts`). */
+export interface CrotchTwistRow {
+  label: string;
+  /** Largest |twist| of one ring against the next (degrees). */
+  maxRingTwistDeg: number;
+  /** Rotation of the last ring against ring 0 (degrees). */
+  totalTwistDeg: number;
+  /** Largest angle between the normals of two neighbouring triangles (degrees). */
+  maxFoldDeg: number;
+  foldedEdges: number;
+}
+
+/** Markdown of the "Crotch twist" section (K04): twist per ring, total twist and fold of the crotch ring grid per parameter set. */
+export function crotchTwistMarkdown(rows: readonly CrotchTwistRow[], limits: { ringTwistDeg: number; foldDeg: number }): string {
+  return [
+    '## Crotch twist (K04)',
+    '',
+    `Ring-to-ring Procrustes twist about the fork axis and the largest fold between neighbouring triangles of the crotch ring grid. Targets: ring twist < ${limits.ringTwistDeg} deg, fold < ${limits.foldDeg} deg, no folded edge.`,
+    '',
+    '| set | max ring twist (deg) | total twist (deg) | max fold (deg) | folded edges |',
+    '|---|---:|---:|---:|---:|',
+    ...rows.map((r) => `| ${r.label} | ${r.maxRingTwistDeg.toFixed(2)} | ${r.totalTwistDeg.toFixed(2)} | ${r.maxFoldDeg.toFixed(0)} | ${r.foldedEdges} |`),
+    '',
+  ].join('\n');
+}

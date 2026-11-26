@@ -158,6 +158,25 @@ export function humpProfile(t: number, peak: number, q1: number): number {
 export const swellProfile = (t: number): number => humpProfile(t, 0.55, 4);
 export const stretchProfile = (t: number): number => humpProfile(t, 0.45, 7);
 
+/** The radius difference of the two lobe circles may not exceed this fraction of their centre distance (or of their radius sum, if larger). */
+export const CROTCH_NEST_LIMIT = 0.3;
+
+/**
+ * Radii of the two lobe circles of one ring such that the circles always CROSS. Two circles whose centres are closer than their
+ * radius difference are nested: the pinch points would jump to the far side of the smaller circle (one ring later the vertex
+ * numbering has swung by up to 60 degrees and the strip between the rings folds). The difference is limited to
+ * {@link CROTCH_NEST_LIMIT} x `separation`, the mean radius is kept, and it is never limited when the lobes are as far apart as
+ * their radii allow (last ring: `separation = rho1 + rho2`, so the open ends keep their exact radii). Equal radii are untouched.
+ */
+export function crossingLobeRadii(rho1: number, rho2: number, separation: number): [number, number] {
+  const diff = rho1 - rho2;
+  const sum = rho1 + rho2;
+  const allowed = Math.max(CROTCH_NEST_LIMIT, Math.abs(diff) / Math.max(1e-12, sum)) * Math.max(0, separation);
+  if (Math.abs(diff) <= allowed) return [rho1, rho2];
+  const half = Math.sign(diff) * allowed * 0.5;
+  return [sum / 2 + half, sum / 2 - half];
+}
+
 const norm3 = (x: number, y: number, z: number, fx: number, fy: number, fz: number): Vec3 => {
   const l = Math.hypot(x, y, z);
   return l < 1e-12 ? [fx, fy, fz] : [x / l, y / l, z / l];
@@ -267,8 +286,8 @@ export function buildCrotchMesh(input: CrotchInput): CrotchMesh {
     ringT[k] = t;
     const e = smooth01(peanut ? Math.pow(t, 1 + shape.ease) : t);
     const bump = (27 / 4) * t * t * (1 - t);
-    const rho1 = (R0 + (input.radius1 - R0) * e) * (1 + (expand1 - 1) * bump);
-    const rho2 = (R0 + (input.radius2 - R0) * e) * (1 + (expand2 - 1) * bump);
+    const rho1ring = (R0 + (input.radius1 - R0) * e) * (1 + (expand1 - 1) * bump);
+    const rho2ring = (R0 + (input.radius2 - R0) * e) * (1 + (expand2 - 1) * bump);
     const o = k * 3;
     const p1x = c1[o] as number, p1y = c1[o + 1] as number, p1z = c1[o + 2] as number;
     const p2x = c2[o] as number, p2y = c2[o + 1] as number, p2z = c2[o + 2] as number;
@@ -284,12 +303,15 @@ export function buildCrotchMesh(input: CrotchInput): CrotchMesh {
     const xm = norm3(x1[0] + x2[0], x1[1] + x2[1], x1[2] + x2[2], x1[0], x1[1], x1[2]);
     const dRaw = (p1x - p2x) * xm[0] + (p1y - p2y) * xm[1] + (p1z - p2z) * xm[2];
     if (peanut && k > 0 && k < last) {
-      const q1 = rho1 * (1 + shape.neckSwell * swellProfile(t));
-      const q2 = rho2 * (1 + shape.neckSwell * swellProfile(t));
-      const rMin = Math.min(q1, q2);
+      const swell = 1 + shape.neckSwell * swellProfile(t);
       // Separation: the path's own, delayed at the start (G1 with the parent) and eased towards a late, sudden pinch.
-      const sigma = Math.min(1, Math.max(0, dRaw / (rho1 + rho2)));
-      const dEff = (q1 + q2) * Math.pow(sigma, 1 + 2 * shape.ease) * smooth01(t / 0.5) ** 2;
+      const sigma = Math.min(1, Math.max(0, dRaw / (rho1ring + rho2ring)));
+      const delay = Math.pow(sigma, 1 + 2 * shape.ease) * smooth01(t / 0.5) ** 2;
+      const sumQ = (rho1ring + rho2ring) * swell;
+      // The circles must cross at the separation the outline really uses (the delayed one), not at the path's own.
+      const [q1, q2] = crossingLobeRadii(rho1ring * swell, rho2ring * swell, sumQ * delay);
+      const rMin = Math.min(q1, q2);
+      const dEff = (q1 + q2) * delay;
       const waistNow = 1 - (1 - shape.waist) * Math.sin(Math.PI * t) ** 2;
       const rf = shape.valleyRadius * rMin * (1 - smooth01((t - 0.6) / 0.4));
       const toEnd = (axialS[last] as number) - (axialS[k] as number);
@@ -344,6 +366,8 @@ export function buildCrotchMesh(input: CrotchInput): CrotchMesh {
       }
       continue;
     }
+    const rawD = k === last ? rho1ring + rho2ring : Math.min(rho1ring + rho2ring, dRaw);
+    const [rho1, rho2] = crossingLobeRadii(rho1ring, rho2ring, rawD);
     let D = Math.min(rho1 + rho2, Math.max(dRaw, 1.05 * Math.abs(rho1 - rho2)));
     if (k === last) D = rho1 + rho2;
     if (k === 0) D = 0;

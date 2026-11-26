@@ -7,6 +7,7 @@ import { GraphEvaluator, snapshotGraph } from '@/graph/engine';
 import { GraphModel } from '@/graph/model/graphModel';
 import { registerDiscoveredNodes } from '@/graph/registry';
 import { buildGraph, type NodeSpec } from '../helpers/graphSpec';
+import { buildSweepCrotch, neutralConfig, type SweepConfig } from '../helpers/splitSweep';
 import { loadSample, SAMPLE_IDS } from '../helpers/sampleProjects';
 import { SPINE_ORIGIN_ATTR, SpineOrigin } from '@/generators/split';
 import { defaultWindParams } from '@/viewport/wind/windParams';
@@ -17,12 +18,16 @@ import {
   columnMedian,
   forkMetrics,
   forkSectionMarkdown,
+  crotchTwist,
+  crotchTwistMarkdown,
+  CROTCH_FOLD_LIMIT_DEG,
   profileMetrics,
   realismTable,
   summarizeForks,
   surfaceMetrics,
   windAuditMeshFromParts,
   type BranchProfile,
+  type CrotchTwistRow,
   type ForkReport,
   type ForkSectionRow,
   type P2,
@@ -57,6 +62,24 @@ async function forkRow(label: string, extra: Record<string, number>): Promise<Fo
   if (!mesh || !sk) throw new Error('trunk expected');
   const sum = summarizeForks(forkMetrics(sk, mesh).forks);
   return { label, forks: sum.count, waistMid: sum.waistMid, minAreaRatio: sum.minAreaRatio, minValleyRadiusRel: sum.minValleyRadiusRel, allSimple: sum.allSimple, ring0NormalJumpMax: sum.ring0NormalJumpMax, openEndEdgeCv: sum.openEndEdgeCv };
+}
+
+/** Crotch twist rows of controlled forks: the neutral fork, a natural figure-8 and two stress sets (unequal lobes, wide spread). */
+function crotchTwistRows(): CrotchTwistRow[] {
+  const base = neutralConfig();
+  const sets: [string, SweepConfig][] = [
+    ['default', base],
+    ['natural figure-8', { ...base, settings: { ...base.settings, waist: 0.7, neckSwell: 0.15, valleyRadius: 0.35, ridge: 0.3, stretch: 1.2 } }],
+    ['unequal lobes (balance 0.9, expand 1.6)', { ...base, settings: { ...base.settings, balance: 0.9, expand1: 1.6 } }],
+    ['lateral fork', { ...base, settings: { ...base.settings, mode: 'lateral' } }],
+    ['wide spread (60 deg)', { ...base, settings: { ...base.settings, spread1Deg: 60, spread2Deg: 60 } }],
+  ];
+  return sets.flatMap(([label, cfg]) => {
+    const c = buildSweepCrotch(cfg);
+    if (!c) return [];
+    const t = crotchTwist(c.mesh);
+    return [{ label, maxRingTwistDeg: t.maxRingTwistDeg, totalTwistDeg: t.totalTwistDeg, maxFoldDeg: t.maxFoldDeg, foldedEdges: t.foldedEdges }];
+  });
 }
 
 beforeAll(() => registerDiscoveredNodes());
@@ -173,6 +196,7 @@ describe.skipIf(!ENABLED)('QA realism report (QA_REPORT=1)', () => {
         [await forkRow('default (before)', {}), await forkRow('natural (after)', NATURAL_FORK)],
         'waist 0.7, neck swell 0.15, valley radius 0.35, ridge 0.3, stretch 1.2',
       ),
+      crotchTwistMarkdown(crotchTwistRows(), { ringTwistDeg: 25, foldDeg: CROTCH_FOLD_LIMIT_DEG }),
     ].join('\n');
     mkdirSync('qa', { recursive: true });
     writeFileSync('qa/realism-report.md', md);
