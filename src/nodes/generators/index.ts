@@ -56,7 +56,8 @@ import { migrateLeafParams, migrateLeafSizeMode } from './foliage';
 import { migrateBranchMaterial, uvDependencyKey } from './uvConfig';
 import { withGenerationMigration } from './generationMigration';
 import { migrateLegacySplitParams } from '@/generators/split';
-import { migrateSpineParams } from '@/generators/spine';
+import { migrateNaturalNoise, migrateSpineParams } from '@/generators/spine';
+import { migrateTaperTiles } from '@/generators/uv';
 import { vTileDependencyKey } from './vTile';
 import { withGenerationCommon } from './generationEnv';
 import { seasonStructureParams, seasonTimingParams } from './seasonParams';
@@ -162,8 +163,8 @@ const baseNodeDefs: NodeDef[] = [
     description: 'Main stem with crown height, buttress flare, lean, gnarliness, and profile curves.',
     statsGroup: 'branches',
     ports: withChildren,
-    version: 5,
-    migrate: withGenerationMigration((params) => migrateLegacySplitParams(migrateSpineParams(params))),
+    version: 7,
+    migrate: withGenerationMigration((params) => migrateTaperTiles(migrateLegacySplitParams(migrateNaturalNoise(migrateSpineParams(params))))),
     params: structureParams(
       { number: 1, first: 0, last: 1, placement: true },
       { kind: 'trunk', length: 12, radius: 0.32, taper: 0.88, segments: 24, spread: 12, gravity: 0, upDown: 0.04, noiseAmount: 0.16 },
@@ -183,8 +184,8 @@ const baseNodeDefs: NodeDef[] = [
     description: 'Procedural branches grown along parent skeletons with phyllotaxis, whorls, bifurcations, and pruning.',
     statsGroup: 'branches',
     ports: withChildren,
-    version: 6,
-    migrate: withGenerationMigration((params) => migrateBranchMaterial(migrateLegacySplitParams(migrateSpineParams(params)))),
+    version: 8,
+    migrate: withGenerationMigration((params) => migrateTaperTiles(migrateBranchMaterial(migrateLegacySplitParams(migrateNaturalNoise(migrateSpineParams(params)))))),
     params: structureParams(
       { number: 12, first: 0.2, last: 0.95, jumble: 0.2, includeBranchExtended: true, placement: true, extend: true },
       { kind: 'branch', length: 3.2, radius: 0.06, taper: 0.88, segments: 10, spread: 48, gravity: 0.16, upDown: 0.06, noiseAmount: 0.2 },
@@ -202,8 +203,8 @@ const baseNodeDefs: NodeDef[] = [
     description: 'Subterranean and buttress roots grown below ground or blended into the trunk base.',
     statsGroup: 'roots',
     ports: withChildren,
-    version: 5,
-    migrate: withGenerationMigration((params) => migrateLegacySplitParams(migrateSpineParams(params))),
+    version: 7,
+    migrate: withGenerationMigration((params) => migrateTaperTiles(migrateLegacySplitParams(migrateNaturalNoise(migrateSpineParams(params))))),
     params: structureParams(
       { number: 6, first: 0, last: 0.12, jumble: 0.28, includeBranchExtended: true, extend: true, extendNoCount: true },
       { kind: 'root', length: 3.4, radius: 0.09, taper: 0.92, segments: 12, spread: 68, gravity: 0.2, upDown: -0.25, noiseAmount: 0.28 },
@@ -274,8 +275,8 @@ const baseNodeDefs: NodeDef[] = [
     description: 'Lightweight spine-only structural guides for attaching foliage or child branches without tube geometry.',
     statsGroup: 'branches',
     ports: withChildren,
-    version: 5,
-    migrate: withGenerationMigration((params) => migrateLegacySplitParams(migrateSpineParams(params))),
+    version: 7,
+    migrate: withGenerationMigration((params) => migrateTaperTiles(migrateLegacySplitParams(migrateNaturalNoise(migrateSpineParams(params))))),
     params: structureParams(
       { number: 8, first: 0.15, last: 0.95, jumble: 0.2, includeBranchExtended: true, placement: true },
       { kind: 'spine', length: 1.8, radius: 0.02, taper: 0.9, segments: 8, spread: 42, gravity: 0.12, upDown: 0.05, noiseAmount: 0.12 },

@@ -78,7 +78,7 @@ export function buildTopMenus(app: AppContext, panelItems: () => MenuItem[], lay
         {
           label: 'View Mode',
           submenu: [
-            ...['shaded', 'wireframe', 'shadedWire', 'flat', 'normals', 'uv', 'ao', 'vertexColor', 'vertexColorR', 'vertexColorG', 'vertexColorB', 'skeleton', 'lightmapDensity'].map((m) => c(`view.mode.${m}`)),
+            ...['shaded', 'wireframe', 'shadedWire', 'flat', 'normals', 'uv', 'ao', 'vertexColor', 'vertexColorR', 'vertexColorG', 'vertexColorB', 'skeleton', 'lightmapDensity', 'texelDensity', 'uvStretch'].map((m) => c(`view.mode.${m}`)),
             SEP,
             c('lightmap.reset'),
             SEP,

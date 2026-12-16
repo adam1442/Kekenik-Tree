@@ -1,5 +1,6 @@
 import { VIEW_MODES, type AppState, type DocumentInfo, type ViewMode } from '@/contracts/app';
 import { Store } from '@/core/store';
+import { DEFAULT_UV_VIEW } from '@/viewport/uvViewColors';
 import { loadJSON, saveJSON, STORAGE_KEYS } from './settings';
 
 
@@ -76,6 +77,7 @@ export function createAppStore(): Store<AppState> {
     activeDocumentId: 'doc-1',
     selection: [],
     selectionLabel: '',
+    uvView: DEFAULT_UV_VIEW,
     ...loadViewPrefs(),
     stats: { triangles: 0, vertices: 0, fps: 0, generationMs: 0, runDetail: '', drawMs: 0, cameraDistance: 0 },
     message: '',

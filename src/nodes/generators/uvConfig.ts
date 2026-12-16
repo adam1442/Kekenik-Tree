@@ -51,6 +51,7 @@ export function readUvMapping(params: NodeParams): UvMapping {
     vTolerance: clamp(getNumber(params, 'uvVTolerance', d.vTolerance), 0, 0.5),
     tilingSeed: Math.round(getNumber(params, 'uvTilingSeed', d.tilingSeed)),
     createSeams: getBool(params, 'uvCreateSeams', d.createSeams),
+    taperTiles: getBool(params, 'uvTaperTiles', d.taperTiles),
   };
   if (!legacyNormalized) return mapping;
   return { ...mapping, vStyle: 'relative', uAbsolute: 0, uRelative: 0, fractional: { enabled: true, auto: false, value: legacyU } };

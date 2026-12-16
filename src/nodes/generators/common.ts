@@ -192,6 +192,7 @@ export function tubeOptionsFromParams(
       noise: clamp(getNumber(params, 'extensionBlendNoise', 0.3), 0, 1),
     },
     ...squashOptions(params),
+    reactionWood: clamp(getNumber(params, 'reactionWood', 0), 0, 1),
     seed,
   };
 }

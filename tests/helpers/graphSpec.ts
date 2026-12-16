@@ -10,11 +10,27 @@ export interface NodeSpec {
   params?: Record<string, ParamValue | { value: ParamValue; variance?: VarianceValue }>;
 }
 
+const SPINE_TYPES = new Set(['generator.trunk', 'generator.branch', 'generator.root', 'generator.spine']);
+/** The natural noise, Perturbance and growth tendencies switched off: the spines of a project saved before they existed. */
+export const LEGACY_SPINE: Record<string, ParamValue> = { noiseModel: 'legacy', noiseRadiusExponent: 0, perturbDisturbance: 0, phototropism: 0, droop: 0, reactionWood: 0 };
+
+/** Puts a new Trunk / Branch / Root / Spine node on the original noise (no-op for other nodes). */
+export function pinLegacySpine(node: { type: string; params: Record<string, { value: ParamValue }> }): void {
+  if (!SPINE_TYPES.has(node.type)) return;
+  for (const [pid, value] of Object.entries(LEGACY_SPINE)) if (node.params[pid]) node.params[pid] = { ...node.params[pid], value };
+}
+
+export interface BuildOptions {
+  /** Keep the natural defaults of new Trunk / Branch / Root / Spine nodes. Off (default): they start on the original noise, so tests of other features stay exact. */
+  naturalDefaults?: boolean;
+}
+
 /** Build a graph from a flat spec list (parents before children). Registry must be populated by the caller. */
-export function buildGraph(specs: NodeSpec[]): GraphModel {
+export function buildGraph(specs: NodeSpec[], options: BuildOptions = {}): GraphModel {
   const model = new GraphModel();
   for (const s of specs) {
     const node = model.addNode({ id: s.id, type: s.type, ...(s.name ? { name: s.name } : {}) });
+    if (!options.naturalDefaults) pinLegacySpine(node);
     for (const [pid, raw] of Object.entries(s.params ?? {})) {
       const cur = node.params[pid];
       if (!cur) throw new Error(`Unknown param ${s.type}.${pid}`);

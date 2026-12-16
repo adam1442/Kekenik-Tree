@@ -22,6 +22,7 @@ import {
 } from '@/generators/split';
 import { leanNormal } from '@/generators/skin/seam';
 import { cross, dot, len, norm, rotate, sub, type V3 } from './math3';
+import { domeVertexUv } from './capUv';
 import type { EndRing } from './ringSnap';
 import type { DisplaceOut } from '@/generators/displace';
 import type { MeshAccumulator, VertexAttrs } from './meshAccumulator';
@@ -524,6 +525,8 @@ export interface CrotchCaps {
   rotate: boolean;
   tipSlope: number;
   confined: boolean;
+  /** Planar disc UV around each apex at the density of the lobe end (`tipSlope` V per metre) instead of the pole mapping. */
+  disc: boolean;
 }
 
 /**
@@ -542,6 +545,17 @@ export function emitCrotchCaps(acc: MeshAccumulator, ctx: CrotchEmit, caps: Crot
     const h = Math.max(caps.radius[lobe] * 0.6, 1e-4);
     const vStep = caps.tipSlope * h;
     const columnOf = (i: number): number => (lobe === 0 ? i : half + i);
+    const disc = caps.disc && caps.tipSlope > 0;
+    const rimUv = (i: number): [number, number] => ctx.uv(columnOf(i) + ctx.build.phase, last);
+    const centre: [number, number] = [0, 0];
+    if (disc) {
+      // Centre of the disc: the mean UV of the open-end ring (codes unwrapped, so a ring that crosses the parent's seam stays one piece).
+      for (let i = 0; i < half; i++) {
+        const [u, v] = rimUv(i);
+        centre[0] += u / half;
+        centre[1] += v / half;
+      }
+    }
     const cache = new Map<number, number>();
     const domeVertex = (k: number, i: number, code: number): number => {
       const key = (k * (half + 1) + i) * (N + 2) + code;
@@ -556,6 +570,7 @@ export function emitCrotchCaps(acc: MeshAccumulator, ctx: CrotchEmit, caps: Crot
       const sn = Math.sin(phi);
       const n = norm([rad[0] * c * h + T[0] * sn * rl, rad[1] * c * h + T[1] * sn * rl, rad[2] * c * h + T[2] * sn * rl], T);
       const [u0, v0] = ctx.uv(code, last);
+      const [du, dv] = disc ? domeVertexUv(centre, caps.tipSlope, i, half, rl, h, phi) : [0, 0];
       const id = acc.addVertex({
         ...ref,
         ...(ctx.wind ? windOf(ctx.wind(last, lobe)) : {}),
@@ -563,8 +578,8 @@ export function emitCrotchCaps(acc: MeshAccumulator, ctx: CrotchEmit, caps: Crot
         py: P[1] + rel[1] * c + T[1] * sn * h,
         pz: P[2] + rel[2] * c + T[2] * sn * h,
         nx: n[0], ny: n[1], nz: n[2],
-        u: caps.rotate ? u0 + vStep * (k / caps.rings) : u0,
-        v: caps.rotate ? v0 : v0 + vStep * (k / caps.rings),
+        u: disc ? du : caps.rotate ? u0 + vStep * (k / caps.rings) : u0,
+        v: disc ? dv : caps.rotate ? v0 : v0 + vStep * (k / caps.rings),
         u1: ctx.u1(code),
       });
       cache.set(key, id);
@@ -593,8 +608,8 @@ export function emitCrotchCaps(acc: MeshAccumulator, ctx: CrotchEmit, caps: Crot
           ...(ctx.wind ? windOf(ctx.wind(last, lobe)) : {}),
           px: P[0] + T[0] * h, py: P[1] + T[1] * h, pz: P[2] + T[2] * h,
           nx: T[0], ny: T[1], nz: T[2],
-          u: caps.rotate ? u0 + vStep : u0 + (caps.confined ? 0 : 0.5),
-          v: caps.rotate ? v0 + (caps.confined ? 0 : 0.5) : v0 + vStep,
+          u: disc ? centre[0] : caps.rotate ? u0 + vStep : u0 + (caps.confined ? 0 : 0.5),
+          v: disc ? centre[1] : caps.rotate ? v0 + (caps.confined ? 0 : 0.5) : v0 + vStep,
           u1: ctx.u1(ca),
           tw: 1,
         });

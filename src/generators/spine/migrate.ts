@@ -1,5 +1,15 @@
 import type { NodeParams } from '@/contracts/params';
 
+/** Values that make the parameters of the natural noise a no-op (older projects are migrated to them). */
+export const NEUTRAL_NATURAL: Readonly<Record<string, string | number>> = {
+  noiseModel: 'legacy',
+  noiseRadiusExponent: 0,
+  perturbDisturbance: 0,
+  phototropism: 0,
+  droop: 0,
+  reactionWood: 0,
+};
+
 const numberOf = (params: NodeParams, id: string): number | undefined => {
   const v = params[id]?.value;
   return typeof v === 'number' ? v : undefined;
@@ -38,5 +48,16 @@ export function migrateSpineParams(params: NodeParams): NodeParams {
   }
   // Relative segments used to be per metre of length: keep that layout for projects that use them.
   if ((numberOf(out, 'relativeSegments') ?? 0) > 0 && !('lengthStyle' in out)) out.lengthStyle = { value: 'legacy' };
+  return out;
+}
+
+/**
+ * Projects saved before the natural noise keep the original noise model (`noiseModel` = Legacy) and get the neutral value of every
+ * growth parameter that came with it (Perturbance, phototropism, droop, reaction wood, radius exponent), so they evaluate identically.
+ * Idempotent; values that are already present are kept.
+ */
+export function migrateNaturalNoise(params: NodeParams): NodeParams {
+  const out: NodeParams = { ...params };
+  for (const [id, value] of Object.entries(NEUTRAL_NATURAL)) if (!(id in out)) out[id] = { value };
   return out;
 }

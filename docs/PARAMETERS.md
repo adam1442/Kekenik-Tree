@@ -212,6 +212,8 @@ Main stem with crown height, buttress flare, lean, gnarliness, and profile curve
 | Radius | Radius profile | `radiusProfile` | curve | curve |  |  | Normalized radius multiplier from base (0) to tip (1). |
 | Radius | Taper | `taper` | 0..1 | 0.88 |  | yes | How much the radius shrinks from base to tip (1 = pointed). |
 | Radius | Min radius | `minRadius` | 0.0005..1 (slider 0.0005..0.05) m | 0.008 |  |  | Smallest radius the child may reach. |
+| Noise | Model | `noiseModel` | Natural / Legacy | natural |  |  | Natural: curl noise that turns the heading per metre of arc length. Early gives the large bends (wavelength 0.4-1 x the branch length), Late the medium meander and a small fine term, so the length and taper never change. Legacy: the original noise of older projects. |
+| Noise | Radius exponent | `noiseRadiusExponent` | -2..1 | -0.3 |  |  | The noise amplitude follows radius ^ exponent. Negative: thin parts wobble more than the stiff base. 0 = the same everywhere. |
 | Early | Amount | `earlyNoiseAmount` | 0..2 (slider 0..0.8) | 0.05 |  | yes | Strength of the noise that bends the spine while it grows (chaotic). The curve changes the strength along the spine. |
 | Early | Turbulence | `earlyNoiseFrequency` | 0.05..15 (slider 0.05..5) | 1.2 |  |  | How chaotic the early noise wave is: higher values change direction more often. |
 | Early | Threshold | `earlyNoiseThreshold` | 0..1 | 0 |  | yes | Point along the spine that must be passed before the early noise starts. The curve changes where it starts and ends. |
@@ -234,6 +236,14 @@ Main stem with crown height, buttress flare, lean, gnarliness, and profile curve
 | Break | Spot | `breakSpot` | 0.02..0.99 | 0.68 | yes |  | Where along the spine the break happens (1 = at the tip). |
 | Break | Seed | `breakSeed` | seed | 0 |  |  | Random seed of which nodes break and where; nothing else changes. |
 | Splits & Termination | Tip behavior | `termination` | Taper / Blunt / Broken | taper |  |  | How the tip ends: taper, blunt or broken. Forks are made by Skin > Splits. |
+| Perturbance | Disturbance | `perturbDisturbance` | 0..2 (slider 0..0.6) | 0 |  |  | Strength of the random heading kicks along the branch (0 = off). |
+| Perturbance | Jink frequency | `perturbFrequency` | 0.05..30 (slider 0.05..8) /m | 2 |  |  | Kicks per metre of branch. |
+| Perturbance | Jink amount | `perturbJink` | 0..1 | 0.5 |  |  | 0 changes direction smoothly between kicks, 1 turns sharply and keeps nearly straight runs in between. |
+| Perturbance | Return | `perturbReturn` | 0..1 | 0.35 |  |  | Pulls the branch back to its original direction after a kick. 0 keeps the new direction. |
+| Growth | Phototropism | `phototropism` | 0..2 (slider 0..1) | 0 |  |  | Bends the growing tip towards the light (+Z). Branches of a higher order react more. |
+| Growth | Order gain | `phototropismOrder` | 0..3 (slider 0..2) | 0.5 |  |  | Extra phototropism per generation: strength x (1 + gain x generation). |
+| Growth | Droop | `droop` | 0..3 (slider 0..1.5) | 0 |  |  | Bends the branch under its own weight. Grows with length squared and with thinness: long thin branches droop most, the thick base stays stiff. |
+| Growth | Reaction wood | `reactionWood` | 0..1 | 0.1 |  |  | Slight bulge on the underside of the branch where it is bent hard, most on horizontal branches. Not applied to extensions, split halves and welded rings. |
 
 ### Tab: Forces
 
@@ -340,6 +350,7 @@ Main stem with crown height, buttress flare, lean, gnarliness, and profile curve
 | Mapping | Rotate 90° | `uvRotate` | bool | false |  |  | Swaps U and V (turns the texture a quarter turn). |
 | U | Absolute | `uvUAbsolute` | 0..64 (slider 0..8) | 0 |  |  | Texture copies around the branch regardless of its thickness. The total is always a whole number, at least 1. |
 | U | + Relative | `uvURelative` | 0..16 (slider 0..4) | 1 |  |  | Extra copies per metre of circumference, so thick branches get more (1 = one copy per metre of girth, the classic world-size tiling). |
+| U | Taper compensation | `uvTaperTiles` | bool | false |  |  | Lets the whole number of copies around the branch shrink with its radius (steps at ring boundaries) and makes V follow the local circumference, so the texel density stays constant along a tapering branch instead of stretching towards the tip. Off keeps one copy count for the whole branch (the classic look, and the default so the tiling stays that of earlier versions). Knots, Decals and Fins placed on the branch follow the local count. Not used with Create seams or the 0-1 styles. |
 | U | Offset | `uvOffsetU` | -10..10 | 0 | yes |  | Turns the texture around the branch (in copies). The variance turns every branch by a random amount, so the seam faces a different way. |
 | Fractional | Enable | `uvFractional` | bool | false |  |  | Allow a fractional number of copies around the branch. The texture no longer closes on itself, so a seam can show. |
 | Fractional | Auto | `uvFractionalAuto` | bool | false |  |  | Uses the same texel density as the parent branch (copies per metre of girth). A seam may appear. |
@@ -588,6 +599,8 @@ Procedural branches grown along parent skeletons with phyllotaxis, whorls, bifur
 | Radius | Radius profile | `radiusProfile` | curve | curve |  |  | Normalized radius multiplier from base (0) to tip (1). |
 | Radius | Taper | `taper` | 0..1 | 0.88 |  | yes | How much the radius shrinks from base to tip (1 = pointed). |
 | Radius | Min radius | `minRadius` | 0.0005..1 (slider 0.0005..0.05) m | 0.002 |  |  | Smallest radius the child may reach. |
+| Noise | Model | `noiseModel` | Natural / Legacy | natural |  |  | Natural: curl noise that turns the heading per metre of arc length. Early gives the large bends (wavelength 0.4-1 x the branch length), Late the medium meander and a small fine term, so the length and taper never change. Legacy: the original noise of older projects. |
+| Noise | Radius exponent | `noiseRadiusExponent` | -2..1 | -0.5 |  |  | The noise amplitude follows radius ^ exponent. Negative: thin parts wobble more than the stiff base. 0 = the same everywhere. |
 | Early | Amount | `earlyNoiseAmount` | 0..2 (slider 0..0.8) | 0.08 |  | yes | Strength of the noise that bends the spine while it grows (chaotic). The curve changes the strength along the spine. |
 | Early | Turbulence | `earlyNoiseFrequency` | 0.05..15 (slider 0.05..5) | 1.2 |  |  | How chaotic the early noise wave is: higher values change direction more often. |
 | Early | Threshold | `earlyNoiseThreshold` | 0..1 | 0 |  | yes | Point along the spine that must be passed before the early noise starts. The curve changes where it starts and ends. |
@@ -617,6 +630,14 @@ Procedural branches grown along parent skeletons with phyllotaxis, whorls, bifur
 | Prune | Down | `pruneDown` | 0..1 | 0 |  | yes | Removes branches that grow downwards (the steeper, the more likely). |
 | Prune | General | `pruneGeneral` | 0..1 | 0 |  | yes | Removes branches at random with this probability. |
 | Prune | Ground | `pruneGround` | 0..1 | 1 |  | yes | Removes branches that intersect the ground plane (strength = probability). |
+| Perturbance | Disturbance | `perturbDisturbance` | 0..2 (slider 0..0.6) | 0.12 |  |  | Strength of the random heading kicks along the branch (0 = off). |
+| Perturbance | Jink frequency | `perturbFrequency` | 0.05..30 (slider 0.05..8) /m | 2 |  |  | Kicks per metre of branch. |
+| Perturbance | Jink amount | `perturbJink` | 0..1 | 0.5 |  |  | 0 changes direction smoothly between kicks, 1 turns sharply and keeps nearly straight runs in between. |
+| Perturbance | Return | `perturbReturn` | 0..1 | 0.35 |  |  | Pulls the branch back to its original direction after a kick. 0 keeps the new direction. |
+| Growth | Phototropism | `phototropism` | 0..2 (slider 0..1) | 0.3 |  |  | Bends the growing tip towards the light (+Z). Branches of a higher order react more. |
+| Growth | Order gain | `phototropismOrder` | 0..3 (slider 0..2) | 0.5 |  |  | Extra phototropism per generation: strength x (1 + gain x generation). |
+| Growth | Droop | `droop` | 0..3 (slider 0..1.5) | 0.25 |  |  | Bends the branch under its own weight. Grows with length squared and with thinness: long thin branches droop most, the thick base stays stiff. |
+| Growth | Reaction wood | `reactionWood` | 0..1 | 0.2 |  |  | Slight bulge on the underside of the branch where it is bent hard, most on horizontal branches. Not applied to extensions, split halves and welded rings. |
 
 ### Tab: Forces
 
@@ -747,6 +768,7 @@ Procedural branches grown along parent skeletons with phyllotaxis, whorls, bifur
 | Mapping | Rotate 90° | `uvRotate` | bool | false |  |  | Swaps U and V (turns the texture a quarter turn). |
 | U | Absolute | `uvUAbsolute` | 0..64 (slider 0..8) | 0 |  |  | Texture copies around the branch regardless of its thickness. The total is always a whole number, at least 1. |
 | U | + Relative | `uvURelative` | 0..16 (slider 0..4) | 1 |  |  | Extra copies per metre of circumference, so thick branches get more (1 = one copy per metre of girth, the classic world-size tiling). |
+| U | Taper compensation | `uvTaperTiles` | bool | false |  |  | Lets the whole number of copies around the branch shrink with its radius (steps at ring boundaries) and makes V follow the local circumference, so the texel density stays constant along a tapering branch instead of stretching towards the tip. Off keeps one copy count for the whole branch (the classic look, and the default so the tiling stays that of earlier versions). Knots, Decals and Fins placed on the branch follow the local count. Not used with Create seams or the 0-1 styles. |
 | U | Offset | `uvOffsetU` | -10..10 | 0 | yes |  | Turns the texture around the branch (in copies). The variance turns every branch by a random amount, so the seam faces a different way. |
 | Fractional | Enable | `uvFractional` | bool | false |  |  | Allow a fractional number of copies around the branch. The texture no longer closes on itself, so a seam can show. |
 | Fractional | Auto | `uvFractionalAuto` | bool | false |  |  | Uses the same texel density as the parent branch (copies per metre of girth). A seam may appear. |
@@ -893,6 +915,7 @@ Pure maths: `src/generators/uv/` (`uMath`, `vMath`, `areas`, `patches`); glue fo
 
 * **U tiles (around).** `tiles = max(1, round(Absolute + Relative x circumference / metresPerTile))`, circumference = 2 pi x thickest radius of the branch. Always a whole number >= 1, so the texture closes without a seam. **Offset** (copies, variance = random per branch) turns the texture around the branch.
 * **Fractional.** *Enable* allows a float count. *Value* is used as is (Absolute / Relative are ignored). *Auto* = texel density of the parent (`parentTiles / parentCircumference`, tiles per metre) x circumference at the base of the branch; without a parent the world scale is used. A seam may show.
+* **Taper compensation (K13).** *Off* (default, and what every older project has): one tile count for the whole branch. *On* (free mapping only; not with Create seams, Fractional, the locked styles or the 0-1 patches): the whole tile count of every ring follows its radius (`tiles = round(base x r / ref)`, never above the base count, hysteresis 0.1, the weld rings and a split's first rings keep the base count, the ring before a split is even). A step down is blended over one tile height, so the texture never shears inside a segment, and V follows the local circumference (aspect-correct tiles). The tip dome, the base cap and the dome of a split's open ends are planar discs at the density of the tube end (`geometry/capUv.ts`, no pole). The tile count stored on the skeleton is interpolated between rings, so Knots, Decals and Fins read the U the mesh really has. Texel density and stretch are measured by `geometry/uvMetrics.ts` and drawn by the view modes Texel density / UV stretching.
 * **Twist.** U shifts by `Amount x tiles x V` along the branch (revolutions per V tile). *Random flip* gives every branch a random sign.
 * **V, Absolute.** `V = arc length x Scale / metresPerTile`. **Relative:** `V = arc length / branch length x Scale`. **Relative (keep aspect ratio):** `dV/ds = Scale x tiles / (2 pi x r)` integrated along the branch, so one V copy is as long as one U copy is wide (on a cylinder). `r = max(ref + (local - ref) x Skew, ref x floor(Pinch))` with `ref` the thickest radius, `floor = 0.02 + 0.48 x Pinch`: Skew correction 0 keeps the reference radius (the texture tapers with the branch), 1 follows the local radius (it keeps its proportions); Pinch stops V from racing away at a pointed tip.
 * **Anchor / Offset.** V is 0 at the base (Start). *End* shifts V so the tip lies on a whole number (`ceil`). *Offset* adds copies (variance = random start V per branch).
@@ -1011,6 +1034,8 @@ Lightweight spine-only structural guides for attaching foliage or child branches
 | Radius | Radius profile | `radiusProfile` | curve | curve |  |  | Normalized radius multiplier from base (0) to tip (1). |
 | Radius | Taper | `taper` | 0..1 | 0.9 |  | yes | How much the radius shrinks from base to tip (1 = pointed). |
 | Radius | Min radius | `minRadius` | 0.0005..1 (slider 0.0005..0.05) m | 0.002 |  |  | Smallest radius the child may reach. |
+| Noise | Model | `noiseModel` | Natural / Legacy | natural |  |  | Natural: curl noise that turns the heading per metre of arc length. Early gives the large bends (wavelength 0.4-1 x the branch length), Late the medium meander and a small fine term, so the length and taper never change. Legacy: the original noise of older projects. |
+| Noise | Radius exponent | `noiseRadiusExponent` | -2..1 | -0.5 |  |  | The noise amplitude follows radius ^ exponent. Negative: thin parts wobble more than the stiff base. 0 = the same everywhere. |
 | Early | Amount | `earlyNoiseAmount` | 0..2 (slider 0..0.8) | 0.08 |  | yes | Strength of the noise that bends the spine while it grows (chaotic). The curve changes the strength along the spine. |
 | Early | Turbulence | `earlyNoiseFrequency` | 0.05..15 (slider 0.05..5) | 1.2 |  |  | How chaotic the early noise wave is: higher values change direction more often. |
 | Early | Threshold | `earlyNoiseThreshold` | 0..1 | 0 |  | yes | Point along the spine that must be passed before the early noise starts. The curve changes where it starts and ends. |
@@ -1038,6 +1063,14 @@ Lightweight spine-only structural guides for attaching foliage or child branches
 | Prune | Down | `pruneDown` | 0..1 | 0 |  | yes | Removes branches that grow downwards (the steeper, the more likely). |
 | Prune | General | `pruneGeneral` | 0..1 | 0 |  | yes | Removes branches at random with this probability. |
 | Prune | Ground | `pruneGround` | 0..1 | 1 |  | yes | Removes branches that intersect the ground plane (strength = probability). |
+| Perturbance | Disturbance | `perturbDisturbance` | 0..2 (slider 0..0.6) | 0.12 |  |  | Strength of the random heading kicks along the branch (0 = off). |
+| Perturbance | Jink frequency | `perturbFrequency` | 0.05..30 (slider 0.05..8) /m | 2 |  |  | Kicks per metre of branch. |
+| Perturbance | Jink amount | `perturbJink` | 0..1 | 0.5 |  |  | 0 changes direction smoothly between kicks, 1 turns sharply and keeps nearly straight runs in between. |
+| Perturbance | Return | `perturbReturn` | 0..1 | 0.35 |  |  | Pulls the branch back to its original direction after a kick. 0 keeps the new direction. |
+| Growth | Phototropism | `phototropism` | 0..2 (slider 0..1) | 0.3 |  |  | Bends the growing tip towards the light (+Z). Branches of a higher order react more. |
+| Growth | Order gain | `phototropismOrder` | 0..3 (slider 0..2) | 0.5 |  |  | Extra phototropism per generation: strength x (1 + gain x generation). |
+| Growth | Droop | `droop` | 0..3 (slider 0..1.5) | 0.25 |  |  | Bends the branch under its own weight. Grows with length squared and with thinness: long thin branches droop most, the thick base stays stiff. |
+| Growth | Reaction wood | `reactionWood` | 0..1 | 0.2 |  |  | Slight bulge on the underside of the branch where it is bent hard, most on horizontal branches. Not applied to extensions, split halves and welded rings. |
 
 ### Tab: Forces
 
@@ -1146,6 +1179,7 @@ Lightweight spine-only structural guides for attaching foliage or child branches
 | Mapping | Rotate 90° | `uvRotate` | bool | false |  |  | Swaps U and V (turns the texture a quarter turn). |
 | U | Absolute | `uvUAbsolute` | 0..64 (slider 0..8) | 0 |  |  | Texture copies around the branch regardless of its thickness. The total is always a whole number, at least 1. |
 | U | + Relative | `uvURelative` | 0..16 (slider 0..4) | 1 |  |  | Extra copies per metre of circumference, so thick branches get more (1 = one copy per metre of girth, the classic world-size tiling). |
+| U | Taper compensation | `uvTaperTiles` | bool | false |  |  | Lets the whole number of copies around the branch shrink with its radius (steps at ring boundaries) and makes V follow the local circumference, so the texel density stays constant along a tapering branch instead of stretching towards the tip. Off keeps one copy count for the whole branch (the classic look, and the default so the tiling stays that of earlier versions). Knots, Decals and Fins placed on the branch follow the local count. Not used with Create seams or the 0-1 styles. |
 | U | Offset | `uvOffsetU` | -10..10 | 0 |  |  | Turns the texture around the branch (in copies). The variance turns every branch by a random amount, so the seam faces a different way. |
 | Fractional | Enable | `uvFractional` | bool | false |  |  | Allow a fractional number of copies around the branch. The texture no longer closes on itself, so a seam can show. |
 | Fractional | Auto | `uvFractionalAuto` | bool | false |  |  | Uses the same texel density as the parent branch (copies per metre of girth). A seam may appear. |

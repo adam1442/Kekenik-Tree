@@ -18,7 +18,8 @@ export type CurvePresetId =
   | 'noise'
   | 'late-rise'
   | 'early-drop'
-  | 'spike';
+  | 'spike'
+  | 'natural';
 
 export interface CurvePresetDef {
   id: CurvePresetId;
@@ -149,6 +150,18 @@ export const CURVE_PRESETS: readonly CurvePresetDef[] = [
       { x: 0.9, y: 0.85, inTangent: { dx: -0.04, dy: -0.28 }, outTangent: { dx: 0.04, dy: 0 }, mode: 'linear' },
       { x: 0.96, y: 0.85, inTangent: { dx: -0.03, dy: 0 }, outTangent: { dx: 0.02, dy: -0.4 }, mode: 'linear' },
       { x: 1, y: 0, inTangent: { dx: -0.02, dy: 0.4 }, outTangent: { dx: 0.02, dy: 0 }, mode: 'linear' },
+    ],
+  },
+  {
+    id: 'natural',
+    label: 'Natural (apical dominance)',
+    // Apical dominance on a parent curve: the lowest children are held back, the longest sit in the lower crown and the
+    // leader suppresses the ones near the tip, falling smoothly to about a quarter of the length.
+    buildNormalized: () => [
+      { x: 0, y: 0.7, inTangent: { dx: -0.1, dy: 0 }, outTangent: { dx: 0.1, dy: 0.06 }, mode: 'auto' },
+      { x: 0.25, y: 1, inTangent: { dx: -0.12, dy: 0 }, outTangent: { dx: 0.12, dy: 0 }, mode: 'auto' },
+      { x: 0.65, y: 0.62, inTangent: { dx: -0.15, dy: 0.1 }, outTangent: { dx: 0.15, dy: -0.1 }, mode: 'auto' },
+      { x: 1, y: 0.22, inTangent: { dx: -0.12, dy: 0.06 }, outTangent: { dx: 0.1, dy: 0 }, mode: 'auto' },
     ],
   },
 ];

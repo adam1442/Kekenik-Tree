@@ -57,13 +57,13 @@ export function parentUvAtPlacement(parent: Skeleton, branch: Branch, pl: Placem
   const attr = (id: string): Float32Array | undefined => parent.attributes.get(id);
   const tilesAttr = attr(UV_TILES_ATTR);
   const vAttr = attr(UV_V_ATTR);
-  const tiles = tilesAttr && (tilesAttr[point] as number) > 0 ? (tilesAttr[point] as number) : 1;
+  const tilesAt = (k: number): number => (tilesAttr && (tilesAttr[k] as number) > 0 ? (tilesAttr[k] as number) : 1);
   const uOffset = attr(UV_UOFFSET_ATTR)?.[point] ?? 0;
   const twist = attr(UV_TWIST_ATTR)?.[point] ?? 0;
   let hasV = false;
   if (vAttr) for (let k = branch.start; k <= last && !hasV; k++) hasV = (vAttr[k] as number) !== 0;
   const along = s.u * branch.length;
-  if (!vAttr || !hasV || branch.count < 2) return { tiles, uOffset, twist, v0: along, vSlope: 1 };
+  if (!vAttr || !hasV || branch.count < 2) return { tiles: tilesAt(point), uOffset, twist, v0: along, vSlope: 1 };
   // Segment of the branch around the sample (t = normalised arc length per point).
   let k = branch.start;
   while (k < last - 1 && (parent.t[k + 1] as number) < s.u) k++;
@@ -73,6 +73,8 @@ export function parentUvAtPlacement(parent: Skeleton, branch: Branch, pl: Placem
   const v1 = vAttr[k + 1] as number;
   const span = Math.max(1e-9, (t1 - t0) * branch.length);
   const f = t1 - t0 > 1e-9 ? Math.min(1, Math.max(0, (s.u - t0) / (t1 - t0))) : 0;
+  // The tile count follows the ring tiles of a taper-compensated parent: interpolate it like V.
+  const tiles = tilesAt(k) + (tilesAt(k + 1) - tilesAt(k)) * f;
   return { tiles, uOffset, twist, v0: v0 + (v1 - v0) * f, vSlope: (v1 - v0) / span };
 }
 

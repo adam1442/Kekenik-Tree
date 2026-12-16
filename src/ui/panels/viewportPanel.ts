@@ -109,9 +109,11 @@ export function createViewportPanel(host: HTMLElement, ctx: PanelContext): Panel
   const info = h('div', 'kt-vp-info', '');
   const lodBadge = h('div', 'kt-vp-lod', '');
   lodBadge.hidden = true;
+  const uvLegend = h('div', 'kt-vp-lod kt-vp-uvlegend', '');
+  uvLegend.hidden = true;
   const more = h('button', 'kt-vp-more', icon('dotsV', 12));
   more.type = 'button';
-  view.append(canvasWrap, label, stats, gizmoWrap, bulb, sunDir, info, lodBadge, more);
+  view.append(canvasWrap, label, stats, gizmoWrap, bulb, sunDir, info, lodBadge, uvLegend, more);
 
   host.classList.add('kt-vp');
   host.append(docTabs, buildViewportToolbar(app, ctx), view);
@@ -248,7 +250,12 @@ export function createViewportPanel(host: HTMLElement, ctx: PanelContext): Panel
     gizmoWrap.hidden = !s.showAxes;
     sunValue.textContent = s.sunIntensity.toFixed(2);
   };
+  viewport.setUvLegendListener((text) => {
+    uvLegend.hidden = text === null;
+    if (text !== null) uvLegend.textContent = `${store.get().viewMode === 'uvStretch' ? 'UV stretching' : 'Texel density'}: ${text}`;
+  });
   const unsubs = [
+    store.select((s) => s.uvView, (uvView) => viewport.setUvView(uvView)),
     app.engine.events.on('result', applyResult),
     getLodPreview().onChange(() => {
       const latest = app.engine.latest;

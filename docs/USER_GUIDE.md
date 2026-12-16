@@ -14,6 +14,12 @@ Node types: **Trunk**, **Branch**, **Root**, **Spine**, **Split** (structure) ·
 ## Parameters
 Every row has: label (hover for help) · slider/number · optional `%` toggle (random variance) · optional curve button (vary along the parent). Orange bars mark modified values. A yellow `!` marks counts that will be slow.
 
+## Natural branch shape (Spine)
+New Trunk, Branch, Root and Spine nodes use **Noise > Model: Natural**; projects saved earlier keep **Legacy** and look exactly as before.
+- **Early** (Amount, Turbulence, Threshold) gives the large bends of the whole branch, **Late** (Amount, Turbulence, Smooth, Seed) the medium meander and a fine term. Both turn the heading per metre of arc length, so the length and the taper never change and there are no kinks. Wavelengths are a share of the branch length (long branches bend slowly, twigs wiggle quickly). **Smooth 1** gives a straight spine, **Threshold** delays the Early noise. **Radius exponent** lets thin parts wobble more than the stiff base.
+- **Jink** makes straight runs between corners; **Perturbance** (Disturbance, Jink frequency, Jink amount, Return) adds random heading kicks that the branch can recover from.
+- **Growth**: **Phototropism** bends tips towards +Z (more on higher orders), **Droop** bends long thin branches under their own weight, **Reaction wood** swells the underside of strongly bent branches. Apical dominance comes from the **Crown envelope** (default Natural) or the **Natural (apical dominance)** preset of any parent curve.
+
 ## Decals and fins (surface details)
 
 Both are placement generators: add them under a Trunk, Branch or Root and use the shared **Generation** tab (modes, First / Last, Knockout, Masks, Extend parent). They count as *Decorations* (visibility, statistics, LOD, export). The former *Decoration* generator was removed: old projects that contain one open without it (its children are re-attached to its parent); use Decal (flat patches), Fin (flaps) or Leaf / Mesh with Material rows for moss, lichen and mushrooms.
@@ -36,6 +42,12 @@ The **Season** slider (0 – 1) is on the viewport toolbar (calendar button, pop
 - **Dropped leaves.** *Show dropped leaves* (Tree or toolbar) lays the leaves whose transition reached *Drop time* on the ground (z = 0, random yaw, *Fallen > Spread*). They are not moved by wind. *Export dropped leaves* adds them to the export (off = viewport only).
 - **Season forces.** Attach **Season Light** (leaves growing towards the arrow change sooner) or **Season Wind** (dropped leaves are swept along the arrow by *Distance*) to a Leaf node like any other force; select the force node to see its arrow in the viewport.
 - **Presets.** Oak, Maple and Birch (and the Realistic Oak / Birch) ship Spring / Summer / Autumn / Winter leaf and bark materials in two Material Sets; move the slider to see them.
+
+## UV quality views
+
+Render popover ▸ View mode: **Texel density** colours every vertex by texels per metre against the *Target density* (blue = a quarter of it or less, green = on target, red = four times or more; the *Texture size* sets what a texel is). **UV stretching** shows the anisotropy of the mapping (green = isotropic, red = 4x and more, also pinched poles). A legend at the bottom of the viewport lists min / median / max. In **UV checker** mode, *UV checker: 1 m squares* draws squares of one metre of surface instead of one per UV unit, so stretching is visible at a glance.
+
+UV ▸ U ▸ **Taper compensation** (off by default, so older projects look the same) lets the whole number of tiles around a branch shrink with its radius and makes V follow the local circumference: the texture keeps its proportions along a tapering branch and the tip dome and base cap use a planar disc instead of a pole. The open ends of a fork get the same disc caps, and Knots, Decals and Fins placed on the branch follow the local tile count.
 
 ## Welding on a bumpy parent
 

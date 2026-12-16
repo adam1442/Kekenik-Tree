@@ -219,6 +219,11 @@ export function buildViewportToolbar(app: AppContext, ctx: PanelContext): HTMLEl
       const limits = DEBUG_VIEW_LIMITS;
       body.append(
         popSelect('View mode', VIEW_MODES.map((m) => ({ value: m, label: VIEW_MODE_LABELS[m] })), () => store.get().viewMode, (v) => store.set({ viewMode: v as ViewMode })),
+        popHeading('UV views'),
+        popSlider('Target density (texels/m)', 64, 8192, 64, () => store.get().uvView.targetDensity, (v) => store.set({ uvView: { ...store.get().uvView, targetDensity: v } }), 0),
+        popSelect('Texture size', [256, 512, 1024, 2048, 4096].map((n) => ({ value: String(n), label: `${n} px` })), () => String(store.get().uvView.textureSize), (v) => store.set({ uvView: { ...store.get().uvView, textureSize: Number(v) } })),
+        popToggle('UV checker: 1 m squares', () => store.get().uvView.metricChecker, (v) => store.set({ uvView: { ...store.get().uvView, metricChecker: v } })),
+        popNote('Texel density: blue = a quarter of the target or less, green = on target, red = four times or more. UV stretching: green = isotropic, red = stretched or pinched.'),
         popSlider('Normal length (m)', limits.normalLength.min, 0.5, 0.005, () => getDebugView().normalLength, (v) => setDebugView({ normalLength: v }), 3),
         popSlider('Point size (px)', limits.pointSize.min, limits.pointSize.max, 1, () => getDebugView().pointSize, (v) => setDebugView({ pointSize: v }), 0),
         popHeading('Quality'),

@@ -43,6 +43,7 @@ import {
   zigzagSegmentLength,
 } from '@/generators/spine';
 import { WIND_HOST_ATTR } from '@/geometry/windAttributes';
+import { compileNaturalSettings, createNaturalStepper, type NaturalSettings } from './spineNatural';
 import {
   EXTENSION_ATTR,
   EXTENSION_GROUP_VALUE,
@@ -262,6 +263,8 @@ export interface CompiledSpineConfig {
   readonly taperLut: Float32Array | null;
   readonly curvatureLut: Float32Array | null;
   readonly noiseAmountLut: Float32Array | null;
+  /** Natural noise model, Perturbance, growth tendencies (all neutral by default). */
+  readonly natural: NaturalSettings;
   readonly earlyNoiseLut: Float32Array | null;
   readonly earlyThresholdLut: Float32Array | null;
   readonly flareLut: Float32Array | null;
@@ -442,6 +445,7 @@ export function compileSpineConfig(
     radiusProfileLut: radiusProfileCurve ? curveToLUT(radiusProfileCurve, 256) : null,
     taperLut: params.taper?.curve ? curveToLUT(params.taper.curve, 256) : null,
     curvatureLut: params.curvature?.curve ? curveToLUT(params.curvature.curve, 256) : null,
+    natural: compileNaturalSettings(params),
     noiseAmountLut: params.noiseAmount?.curve ? curveToLUT(params.noiseAmount.curve, 256) : null,
     earlyNoiseLut: params.earlyNoiseAmount?.curve ? curveToLUT(params.earlyNoiseAmount.curve, 256) : null,
     earlyThresholdLut: params.earlyNoiseThreshold?.curve ? curveToLUT(params.earlyNoiseThreshold.curve, 256) : null,
@@ -739,7 +743,18 @@ export function growSpineIntoBuilder(
   denseNrm[1] = curN[1];
   denseNrm[2] = curN[2];
 
+  const effectiveTaperScale = splitsHere ? 0.35 : cfg.termination === 'blunt' ? 0.35 : isBroken ? 0.65 : 1;
   const dtStep = activeLength / steps;
+  const natural = createNaturalStepper(cfg, {
+    fullLength,
+    activeLength,
+    steps,
+    generation: spec.generation,
+    baseRadius,
+    phase: noisePhase,
+    radiusAt: (f) => evaluateSpineRadius(cfg, baseRadius, f, noisePhase, effectiveTaperScale),
+    rng,
+  });
   const curlActive = cfg.curlUp !== 0 || cfg.curlRight !== 0 || cfg.curlOut !== 0;
   const curlUpV: Vec3 = v3Norm(spec.parentTangent);
   const curlOutRaw: Vec3 = [
@@ -761,7 +776,7 @@ export function growSpineIntoBuilder(
     let nextDir: Vec3 = [curT[0], curT[1], curT[2]];
 
     // Early noise perturbs growth direction incrementally, damped near base by straightness
-    if (cfg.earlyNoiseAmount > 0) {
+    if (cfg.earlyNoiseAmount > 0 && cfg.natural.model === 'legacy') {
       const straightDamp = noiseKeep(f, cfg.straightness);
       const eCurve = cfg.earlyNoiseLut ? sampleCurveLUT(cfg.earlyNoiseLut, f) : 1;
       const gate = earlyNoiseGate(f, cfg.earlyNoiseThreshold, cfg.earlyThresholdLut ? sampleCurveLUT(cfg.earlyThresholdLut, f) : 1);
@@ -801,6 +816,9 @@ export function growSpineIntoBuilder(
         nextDir = rotateAroundAxis(nextDir, curB, zigzagKick(zigFlip++, cfg.zigzag * 0.45));
       }
     }
+
+    // Natural noise (curl), Perturbance, phototropism and droop: heading changes per metre of arc length
+    if (natural) natural.apply(nextDir, curN, curB, f, dtStep);
 
     // Root subterranean profile: hug surface horizontally near trunk, then dive underground
     if (cfg.isRoot) {
@@ -848,7 +866,7 @@ export function growSpineIntoBuilder(
 
   // Pass 2: Late noise displacement in the local RMF (N, B) plane, pinned at s = 0. Smooth low-pass filters the offsets and fades them out (1 = straight)
   const lateAmpScale = cfg.noiseAmountBase * (1 - cfg.noiseSmooth);
-  if (lateAmpScale > 1e-5 && cfg.noiseFrequency > 1e-5) {
+  if (cfg.natural.model === 'legacy' && lateAmpScale > 1e-5 && cfg.noiseFrequency > 1e-5) {
     const raw = new Float32Array(denseCount * 2);
     const weight = new Float32Array(denseCount);
     for (let s = 1; s < denseCount; s++) {
@@ -965,9 +983,6 @@ export function growSpineIntoBuilder(
   const outAges = new Float32Array(outCount);
   const outTwists = new Float32Array(outCount);
   const outU = new Float32Array(outCount);
-
-  const effectiveTaperScale =
-    splitsHere ? 0.35 : cfg.termination === 'blunt' ? 0.35 : isBroken ? 0.65 : 1;
 
   for (let k = 0; k < outCount; k++) {
     const si = sampleIdx[k] as number;

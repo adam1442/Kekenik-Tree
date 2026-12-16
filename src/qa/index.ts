@@ -6,3 +6,4 @@ export { forkMetrics, analyzeOutline, summarizeForks, type ForkMetrics, type For
 export { auditWindSeams, windAuditMeshFromParts, type WindAuditResult } from './windSeamMetrics';
 export * from './report';
 export { crotchTwist, ringPairTwistDeg, CROTCH_FOLD_LIMIT_DEG, type CrotchGrid, type CrotchTwist } from './crotchTwist';
+export { spineMetrics, spectrumSlope, SPINE_SAMPLES, type SpineMetrics } from './spineMetrics';

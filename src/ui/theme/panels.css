@@ -1749,3 +1749,6 @@
 .kt-var-hist { display: flex; align-items: flex-end; gap: 1px; height: 28px; background: var(--kt-bg-input); border: 1px solid var(--kt-border-soft); border-radius: var(--kt-radius-sm); }
 .kt-var-hist-bar { flex: 1; background: var(--kt-accent-soft); }
 .kt-row-var.has-badge .kt-badge { background: var(--kt-variance-badge); }
+.kt-vp-uvlegend {
+  bottom: 24px;
+}

@@ -9,6 +9,7 @@ import {
   layoutPatches,
   resolveUTiles,
   snapRingsToWhole,
+  taperTileCounts,
   uDensity,
   UV_DENSITY_ATTR,
   UV_TILES_ATTR,
@@ -64,12 +65,16 @@ export interface UvPlanInput {
   fallbackMaterial: string;
   /** Material an `Inherited` row resolves to. */
   inheritedMaterial: string;
+  /** Tile count of a split half (it carries half of the parent's): the base of its taper compensation. */
+  lobeTiles?: number;
 }
 
 export interface UvPlan {
   sm: RingSamples;
   frames: V3[];
   uTiles: number;
+  /** Whole tile count of every ring while Taper compensation is on (counts only ever step down towards the tip); null = `uTiles` everywhere. */
+  ringTiles: Float64Array | null;
   uOffset: number;
   /** Signed revolutions around the branch per V tile. */
   twist: number;
@@ -88,13 +93,21 @@ export interface UvPlan {
   rects: UvRect[];
   /** V added per metre past the tip (tip dome); 0 when the range is locked or patched. */
   tipSlope: number;
+  /** V added per metre at the base ring (density of the planar base cap); 0 when the range is locked or patched. */
+  baseSlope: number;
   /** True when the dome / cap must stay inside the 0..1 range. */
   confined: boolean;
+  /** Tip dome and base cap are planar discs (no pole): Taper compensation on and the range is not confined. */
+  discCaps: boolean;
   /** UV seams: the mesher doubles the ring vertices at whole U tile borders. */
   createSeams: boolean;
 }
 
 const WHOLE: UvRect = [0, 0, 1, 1];
+
+/** Tiles around ring `ring` of a planned branch. */
+export const ringTilesOf = (plan: Pick<UvPlan, 'ringTiles' | 'uTiles'>, ring: number): number => plan.ringTiles?.[ring] ?? plan.uTiles;
+
 const lerp = (a: number, b: number, f: number): number => a + (b - a) * f;
 
 function hostValue(host: Skeleton | null, attr: string, point: number): number | undefined {
@@ -199,6 +212,11 @@ export function planBranchUv(inp: UvPlanInput): UvPlan {
   const splitsHere = ((inp.sk.attributes.get(SPLIT_ATTR)?.[inp.b.start] ?? 0) & SplitFlag.Parent) !== 0;
   const uTiles = splitsHere && !locked && !patched ? evenTiles(resolvedTiles) : resolvedTiles;
   const free = !locked && !patched;
+  const taperBase = inp.lobeTiles ?? uTiles;
+  const ringTiles =
+    m.taperTiles && free && !m.createSeams && !m.fractional.enabled && Number.isInteger(taperBase)
+      ? taperTileCounts({ radius: inp.sm.rad, s: inp.sm.s, baseTiles: taperBase, refRadius: inp.rMax, holdRings: inp.weldRings, evenEnd: splitsHere })
+      : null;
   const followParent = ext === 'automatic' && known;
   // Manual (match / match u only): the node's own U offset is added to the parent's (relative, not absolute).
   const relativeU = (ext === 'match' || ext === 'match-u') && known && parentUOffset !== undefined ? parentUOffset : 0;
@@ -224,6 +242,7 @@ export function planBranchUv(inp: UvPlanInput): UvPlan {
     s: inp.sm.s,
     radius: inp.sm.rad,
     refRadius: Math.max(1e-6, inp.rMax),
+    ...(ringTiles ? { uTilesRing: ringTiles } : {}),
   });
   if (m.optimizeSegments && !patched && !locked) v = snapRingsToWhole(v, m.vTolerance);
 
@@ -269,6 +288,7 @@ export function planBranchUv(inp: UvPlanInput): UvPlan {
     sm,
     frames,
     uTiles,
+    ringTiles,
     uOffset,
     twist,
     vRing,
@@ -279,7 +299,9 @@ export function planBranchUv(inp: UvPlanInput): UvPlan {
     materials: choice.materials,
     rects: choice.rects,
     tipSlope,
+    baseSlope: confined || n < 2 || (sPre[1] as number) - (sPre[0] as number) <= 1e-12 ? 0 : ((vPre[1] as number) - (vPre[0] as number)) / ((sPre[1] as number) - (sPre[0] as number)),
     confined,
+    discCaps: m.taperTiles && !confined && !m.createSeams,
     createSeams: m.createSeams && !patched,
   };
 }
@@ -306,14 +328,19 @@ export function writeUvAttributes(sk: Skeleton, b: Branch, plan: UvPlan): void {
   let r = 0;
   for (let k = 0; k < b.count; k++) {
     const g = b.start + k;
-    tiles[g] = plan.uTiles;
-    density[g] = uDensity(plan.uTiles, sk.radius[g] as number);
     twist[g] = plan.twist;
     uoff[g] = plan.uOffset;
-    if (plan.patch || sm.n < 2) continue;
+    if (plan.patch || sm.n < 2) {
+      tiles[g] = plan.uTiles;
+      density[g] = uDensity(plan.uTiles, sk.radius[g] as number);
+      continue;
+    }
     while (r < sm.n - 2 && (sm.sf[r + 1] as number) <= k) r++;
     const span = (sm.sf[r + 1] as number) - (sm.sf[r] as number);
     const f = span > 1e-9 ? Math.min(1, Math.max(0, (k - (sm.sf[r] as number)) / span)) : 0;
     vv[g] = lerp(plan.vRing[r] as number, plan.vRing[r + 1] as number, f);
+    // Interpolated like the mesher does between two rings: a child (knot, decal, weld) reads the U the mesh really has here.
+    tiles[g] = lerp(ringTilesOf(plan, r), ringTilesOf(plan, r + 1), f);
+    density[g] = uDensity(tiles[g] as number, sk.radius[g] as number);
   }
 }
