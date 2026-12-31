@@ -4,6 +4,7 @@ import type { RGBA } from '@/contracts/params';
 import { uid } from '@/core/id';
 import {
   addAnchor,
+  addUserPoint,
   applyBrushStroke,
   applyTessellationSettings,
   checkUvWarnings,
@@ -13,6 +14,7 @@ import {
   ensureCCW,
   generateCutoutOutline,
   generateProceduralBotanicalTexture,
+  hasUserEdits,
   linearizeStraighten,
   lodCounts,
   mirrorCutoutOutline,
@@ -20,7 +22,9 @@ import {
   pointToSegment,
   rebuildCutoutLods,
   removeAnchor,
+  removeUserPoint,
   renderCutout3DPreview,
+  replaceUserPoints,
   resetAnchors,
   resetCutoutOutline,
   resetStraighten,
@@ -38,6 +42,7 @@ import { getTextureManager } from '@/textures/textureManager';
 import { openColorPickerPopup } from '@/ui/components/colorPicker';
 import { h } from '@/ui/components/dom';
 import { FloatingWindow } from '@/ui/components/floatingWindow';
+import { showChoiceDialog } from '@/ui/components/dialogs';
 import { showMenu } from '@/ui/components/menu';
 import { slider } from '@/ui/components/paramWidgets';
 import { createCheckbox, createSelect } from '@/ui/components/select';
@@ -133,7 +138,7 @@ export function openEditMeshDialog(target: EditMeshTarget): FloatingWindow {
   const isExistingInLib = Boolean(initialCutout && lib.cutoutMeshes().some((c) => c.id === initialCutout!.id));
   let working: CutoutMesh = initialCutout
     ? structuredClone(initialCutout)
-    : createReferenceClusterCutout(uid('cut'), `${displayMaterialName} Cutout`, currentMaterialId, 2);
+    : createReferenceClusterCutout(uid('cut'), `${displayMaterialName} Cutout`, currentMaterialId);
 
   // If the working mesh was a default 4-point quad, initialize it with the 8-vertex reference cutout so V:8 F:7 matches
   if (!initialCutout) {
@@ -363,7 +368,16 @@ export function openEditMeshDialog(target: EditMeshTarget): FloatingWindow {
     return b;
   };
 
-  const runGenerateOutline = (overrideMode?: TessellationMode): void => {
+  const runGenerateOutline = async (overrideMode?: TessellationMode): Promise<void> => {
+    if (hasUserEdits(working)) {
+      const choice = await showChoiceDialog(
+        layer,
+        'Replace existing points?',
+        'Generate replaces the outline and the points you added or moved. You can undo it.',
+        [{ label: 'Cancel' }, { label: 'Replace', primary: true }],
+      );
+      if (choice !== 1) return;
+    }
     pushUndoState();
     if (overrideMode) working.settings.tessellation = overrideMode;
     const maskInput = getMaskInputForGenerate();
@@ -379,7 +393,7 @@ export function openEditMeshDialog(target: EditMeshTarget): FloatingWindow {
       }
     }
     working.pivot = [bottomU, bottomV];
-    applyTessellationSettings(working);
+    replaceUserPoints(working, []);
     updateCutoutBounds(working, lib.material(currentMaterialId)?.atlas.scale ?? 1);
     selectedVertices.clear();
     syncControlsFromModel();
@@ -396,23 +410,22 @@ export function openEditMeshDialog(target: EditMeshTarget): FloatingWindow {
   const generateBtn = makeActionBtn(
     'generate',
     'Generate',
-    () => runGenerateOutline(),
+    () => void runGenerateOutline(),
     {
       hasMenu: true,
       onMenu: (btn) =>
         showMenu(
           [
-            { label: 'Generate from Opacity / Alpha', run: () => runGenerateOutline() },
-            { label: 'Generate Convex Hull', run: () => runGenerateOutline('Convex Hull') },
+            { label: 'Generate from Opacity / Alpha', run: () => void runGenerateOutline() },
+            { label: 'Generate Convex Hull', run: () => void runGenerateOutline('Convex Hull') },
             {
               label: 'Reset to 8-Vertex Cluster',
               run: () => {
                 pushUndoState();
-                const ref = createReferenceClusterCutout(working.id, working.name, working.materialId, 2);
+                const ref = createReferenceClusterCutout(working.id, working.name, working.materialId);
                 working.outline = ref.outline;
-                working.interiorPoints = ref.interiorPoints;
                 working.pivot = ref.pivot;
-                rebuildCutoutLods(working);
+                replaceUserPoints(working, ref.userPoints);
                 requestDraw();
               },
             },
@@ -630,8 +643,6 @@ export function openEditMeshDialog(target: EditMeshTarget): FloatingWindow {
     ticks: false,
     onChange: (v) => {
       working.settings.refineEdges = v;
-      const maskInput = getMaskInputForGenerate();
-      working.outline = generateCutoutOutline(maskInput, working.settings);
       applyTessellationSettings(working);
       requestDraw();
     },
@@ -981,7 +992,7 @@ export function openEditMeshDialog(target: EditMeshTarget): FloatingWindow {
     const outLen = working.outline.length;
     for (const idx of sortedDesc) {
       if (idx >= outLen) {
-        working.interiorPoints.splice(idx - outLen, 1);
+        removeUserPoint(working, idx - outLen);
       } else if (working.outline.length > 3) {
         working.outline.splice(idx, 1);
       }
@@ -1610,8 +1621,7 @@ export function openEditMeshDialog(target: EditMeshTarget): FloatingWindow {
           dragIdx = insertAfter + 1;
         } else {
           // Click is inside the polygon -> add an interior Steiner point
-          working.interiorPoints.push([uv[0], uv[1]]);
-          dragIdx = working.outline.length + working.interiorPoints.length - 1;
+          dragIdx = working.outline.length + addUserPoint(working, [uv[0], uv[1]]);
         }
         syncPaintArrays(working);
         rebuildCutoutLods(working);
@@ -1626,8 +1636,8 @@ export function openEditMeshDialog(target: EditMeshTarget): FloatingWindow {
         const snapped = snapUvPoint(mUv, working.settings.snapThreshold, others, working.straightenAxis);
         if (dragIdx < working.outline.length) {
           working.outline[dragIdx] = snapped;
-        } else {
-          working.interiorPoints[dragIdx - working.outline.length] = snapped;
+        } else if (dragIdx - working.outline.length < working.userPoints.length) {
+          working.userPoints[dragIdx - working.outline.length] = snapped;
         }
         rebuildCutoutLods(working);
         requestDraw();
@@ -1655,7 +1665,7 @@ export function openEditMeshDialog(target: EditMeshTarget): FloatingWindow {
       pushUndoState();
       const startUv: Point2 = [uv[0], uv[1]];
       const startOutline = working.outline.map((p): Point2 => [p[0], p[1]]);
-      const startInterior = working.interiorPoints.map((p): Point2 => [p[0], p[1]]);
+      const startInterior = working.userPoints.map((p): Point2 => [p[0], p[1]]);
       const outLen = startOutline.length;
 
       const onMove = (ev: PointerEvent): void => {
@@ -1672,9 +1682,10 @@ export function openEditMeshDialog(target: EditMeshTarget): FloatingWindow {
               unselected,
               working.straightenAxis,
             );
-          } else {
+          } else if (idx - outLen < startInterior.length) {
+            // Tessellation vertices (past the user points) are derived and cannot be moved.
             const orig = startInterior[idx - outLen] as Point2;
-            working.interiorPoints[idx - outLen] = snapUvPoint(
+            working.userPoints[idx - outLen] = snapUvPoint(
               [orig[0] + du, orig[1] + dv],
               working.settings.snapThreshold,
               unselected,

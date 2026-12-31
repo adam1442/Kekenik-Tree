@@ -61,3 +61,24 @@ export function upstreamOf(snap: GraphSnapshot, start: Iterable<string>): Set<st
   }
   return seen;
 }
+
+/** Nodes reachable from `start` following edges forwards (consumers, consumers of consumers ...), including `start`. */
+export function downstreamOf(snap: GraphSnapshot, start: Iterable<string>): Set<string> {
+  const outgoing = new Map<string, string[]>();
+  for (const e of snap.edges) {
+    const list = outgoing.get(e.fromNode);
+    if (list) list.push(e.toNode);
+    else outgoing.set(e.fromNode, [e.toNode]);
+  }
+  const seen = new Set<string>(start);
+  const stack = [...seen];
+  while (stack.length > 0) {
+    for (const n of outgoing.get(stack.pop() as string) ?? []) {
+      if (!seen.has(n)) {
+        seen.add(n);
+        stack.push(n);
+      }
+    }
+  }
+  return seen;
+}

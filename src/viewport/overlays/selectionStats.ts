@@ -1,5 +1,5 @@
 import type { SceneModel } from '@/contracts/engine';
-import { FLAG_HIDDEN, type InstanceRef } from '@/instances/types';
+import { FLAGS_INACTIVE, type InstanceRef } from '@/instances/types';
 import type { ContentStatGroup } from '../types';
 
 export interface SelectionStats {
@@ -28,7 +28,7 @@ export function selectionStats(scene: SceneModel | null, nodeIds: readonly strin
     if (!sk || !table || sk.skeleton.count === 0) return 1;
     const keys = new Set(picked.map((p) => p.key));
     let pts = 0;
-    for (let i = 0; i < table.count; i++) if (keys.has(table.key[i] as number) && ((table.flags[i] as number) & FLAG_HIDDEN) === 0) pts += table.pointCount[i] as number;
+    for (let i = 0; i < table.count; i++) if (keys.has(table.key[i] as number) && ((table.flags[i] as number) & FLAGS_INACTIVE) === 0) pts += table.pointCount[i] as number;
     return pts / sk.skeleton.count;
   };
   const groups = new Map<string, number>();

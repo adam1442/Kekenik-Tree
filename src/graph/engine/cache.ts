@@ -32,6 +32,11 @@ export function estimateBytes(outputs: NodeOutputs): number {
   return total;
 }
 
+/** Releases what a result owns beyond its arrays: the BVHs of the parent skins that welding children cast rays against. */
+function disposeOutputs(outputs: NodeOutputs): void {
+  for (const v of Object.values(outputs)) if (v.kind === 'Structure') v.value.skin?.dispose();
+}
+
 /** Content-addressed LRU cache of node results, bounded by an estimated byte budget. */
 export class EvalCache {
   private readonly map = new Map<string, CacheEntry>();
@@ -62,6 +67,7 @@ export class EvalCache {
     if (old) {
       this.bytes -= old.bytes;
       this.map.delete(entry.key);
+      if (old.outputs !== entry.outputs) disposeOutputs(old.outputs);
     }
     this.map.set(entry.key, entry);
     this.bytes += entry.bytes;
@@ -70,6 +76,7 @@ export class EvalCache {
       if (this.bytes <= this.maxBytes || k === entry.key) break;
       this.map.delete(k);
       this.bytes -= e.bytes;
+      disposeOutputs(e.outputs);
     }
   }
 
@@ -79,11 +86,13 @@ export class EvalCache {
       if (!ids.has(e.nodeId)) {
         this.map.delete(k);
         this.bytes -= e.bytes;
+        disposeOutputs(e.outputs);
       }
     }
   }
 
   clear(): void {
+    for (const e of this.map.values()) disposeOutputs(e.outputs);
     this.map.clear();
     this.bytes = 0;
   }

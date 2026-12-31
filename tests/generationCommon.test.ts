@@ -34,6 +34,7 @@ import {
 import { generatePlacements, type ModeFrame } from '@/generators/modes';
 import { snapshotGraph, topologicalOrder, GraphEvaluator } from '@/graph/engine';
 import { GraphModel } from '@/graph/model/graphModel';
+import { LEGACY_SPINE } from './helpers/graphSpec';
 import { getNodeDef, registerDiscoveredNodes } from '@/graph/registry';
 import { createMaskDef } from '@/materials/masks';
 import { setMaterialSource } from '@/materials/materialSource';
@@ -324,7 +325,7 @@ describe('node integration', () => {
     if (!def) throw new Error(type);
     const p: NodeParams = {};
     for (const d of def.params) p[d.id] = defaultParamState(d);
-    for (const [k, v] of Object.entries({ splitsChance: 0, jumble: 0, ...over })) if (p[k]) p[k] = { ...(p[k] as NodeParams[string]), value: v as never };
+    for (const [k, v] of Object.entries({ splitsChance: 0, jumble: 0, ...LEGACY_SPINE, ...over })) if (p[k]) p[k] = { ...(p[k] as NodeParams[string]), value: v as never };
     const seed = opts.seed ?? 3;
     const ctx: NodeContext = {
       nodeId: type,
@@ -373,7 +374,7 @@ describe('node integration', () => {
     if (!def) throw new Error('branch');
     const p: NodeParams = {};
     for (const d of def.params) p[d.id] = defaultParamState(d);
-    for (const [k, v] of Object.entries({ splitsChance: 0, jumble: 0, ...over })) if (p[k]) p[k] = { ...(p[k] as NodeParams[string]), value: v as never };
+    for (const [k, v] of Object.entries({ splitsChance: 0, jumble: 0, ...LEGACY_SPINE, ...over })) if (p[k]) p[k] = { ...(p[k] as NodeParams[string]), value: v as never };
     p.pruningCurve = { value: curve as never };
     const ctx: NodeContext = { nodeId: 'b', name: 'b', rng: new Rng(3), seed: 3, cancel: new CancellationSource().token, lod: 0, logger: createLogger('dev', 'error') };
     const out = def.evaluate(ctx, { parent: [{ kind: 'Structure', value: { skeleton: trunk() } }] }, p) as Record<string, { value: { skeleton: Skeleton } }>;

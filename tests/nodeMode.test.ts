@@ -91,7 +91,7 @@ describe('instance picking', () => {
   it('stays interactive with 120 000 instances', () => {
     const n = 120_000;
     const table: InstanceTable = {
-      nodeId: 'big', count: n, key: new Uint32Array(n).map((_, i) => i + 1), parentKey: new Uint32Array(n), index: new Int32Array(n), parentInstance: new Int32Array(n).fill(-1),
+      nodeId: 'big', count: n, key: new Uint32Array(n).map((_, i) => i + 1), parentKey: new Uint32Array(n), kind: new Uint8Array(n), ownerKey: new Uint32Array(n), index: new Int32Array(n), parentInstance: new Int32Array(n).fill(-1),
       parentBranch: new Int32Array(n).fill(-1), branchStart: new Int32Array(n).map((_, i) => i), branchCount: new Int32Array(n).fill(1), pointStart: new Int32Array(n).map((_, i) => i * 2),
       pointCount: new Int32Array(n).fill(2), baseU: new Float32Array(n), flags: new Uint8Array(n), bounds: new Float32Array(n * 6), branchToInstance: new Int32Array(n).map((_, i) => i), pruned: new Uint32Array(0),
     };

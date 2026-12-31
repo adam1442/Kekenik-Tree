@@ -428,6 +428,8 @@ export class GraphCanvas implements MenuHost {
 
   private beginNodeDrag(e: PointerEvent, id: string, additive: boolean, world: Pt): void {
     const g = this.app.graph;
+    // Picking a generator in the Generation panel always returns to Generator mode.
+    if (this.app.store.get().editMode !== 'generator') this.app.store.set({ editMode: 'generator' });
     this.renderer.setSelectedEdge(null);
     this.renderer.setSelectedAnn(null);
     let toggleOnUp = false;

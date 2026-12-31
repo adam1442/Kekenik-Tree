@@ -70,3 +70,16 @@ export function snapshotGraph(source: GraphSource, paramCache: ParamSnapshotCach
     .map((e) => ({ id: e.id, kind: e.kind, fromNode: e.from.nodeId, fromPort: e.from.portId, toNode: e.to.nodeId, toPort: e.to.portId }));
   return { nodes, edges };
 }
+
+/** Everything about a node that can change its result, as one string per node id (params, switches, name, type). */
+export function nodeFingerprints(snap: GraphSnapshot): Map<string, string> {
+  return new Map(snap.nodes.map((n) => [n.id, `${n.type}|${n.paramsHash}|${n.name}|${n.enabled ? 1 : 0}${n.bypass ? 1 : 0}${n.solo ? 1 : 0}`]));
+}
+
+/** Ids of the nodes of `snap` whose fingerprint differs from `before` (new nodes count as changed). */
+export function changedNodeIds(before: ReadonlyMap<string, string>, snap: GraphSnapshot): Set<string> {
+  const now = nodeFingerprints(snap);
+  const changed = new Set<string>();
+  for (const [id, fp] of now) if (before.get(id) !== fp) changed.add(id);
+  return changed;
+}

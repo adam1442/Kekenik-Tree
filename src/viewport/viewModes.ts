@@ -13,6 +13,8 @@ import {
   type Object3D,
 } from 'three';
 import { MeshDebugLayer } from './debug/meshDebugLayer';
+import { UvViewLayer } from './uvViewLayer';
+import { DEFAULT_UV_VIEW, type UvViewSettings } from './uvViewColors';
 import { createThickMaterial, createWireOverlay } from './thickLines';
 import type { VcPacking } from '@/geometry/vertexColor';
 import type { ViewMode, ViewportContent } from './types';
@@ -74,6 +76,10 @@ export class ViewModeController {
   private readonly vcChannelMats = new Map<string, MeshBasicMaterial>();
   private readonly alphaMats = new Map<Material, MeshBasicMaterial>();
   private readonly debug = new MeshDebugLayer();
+  private readonly uvLayer = new UvViewLayer();
+  private uvView: UvViewSettings = DEFAULT_UV_VIEW;
+  /** Receives the legend text of the Texel density / UV stretching views (null in every other mode). */
+  onUvLegend: ((text: string | null) => void) | null = null;
   private overlays: Object3D[] = [];
   /** Counts of the last debug pass (HUD / tests). */
   lastDebug = { normalSegments: 0, points: 0 };
@@ -83,7 +89,13 @@ export class ViewModeController {
     this.vcUniforms.uPacking.value = packing === 'kekenik' ? 1 : 0;
   }
 
+  /** Texel density target, texture size and checker option (re-apply the view mode afterwards). */
+  setUvView(settings: UvViewSettings): void {
+    this.uvView = settings;
+  }
+
   apply(content: ViewportContent, mode: ViewMode): void {
+    this.uvLayer.begin();
     const bounds = content.bounds as ViewportContent['bounds'] | undefined;
     if (bounds) {
       this.vcUniforms.uZMin.value = bounds.min.z;
@@ -153,7 +165,11 @@ export class ViewModeController {
           obj.material = this.normals;
           break;
         case 'uv':
-          obj.material = this.uvMaterialFor();
+          obj.material = this.uvView.metricChecker && !(obj instanceof InstancedMesh) ? this.uvLayer.checkerMaterialFor(obj, this.uvView) : this.uvMaterialFor();
+          break;
+        case 'texelDensity':
+        case 'uvStretch':
+          obj.material = this.uvLayer.colorMaterialFor(obj, mode, this.uvView);
           break;
         case 'ao':
           obj.material = this.aoMaterial;
@@ -173,6 +189,7 @@ export class ViewModeController {
       }
     });
     if (content.skeleton) content.skeleton.visible = SKELETON_MODES.includes(mode);
+    this.onUvLegend?.(mode === 'texelDensity' || mode === 'uvStretch' ? this.uvLayer.legend(mode, this.uvView) : null);
   }
 
   private addOverlay(mesh: Mesh, material: Material): void {
@@ -393,6 +410,7 @@ export class ViewModeController {
     this.alphaMats.forEach((m) => m.dispose());
     this.normals.dispose();
     this.aoMaterial.dispose();
+    this.uvLayer.dispose();
     this.windWeightsMaterial?.dispose();
     this.uvMaterial?.dispose();
     this.uvTexture?.dispose();

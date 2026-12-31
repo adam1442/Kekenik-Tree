@@ -1,4 +1,5 @@
 import type { MeshData } from '@/contracts/mesh';
+import { catmullRom } from '@/core/math';
 import { windPhase1OfTuple, type WindTuple } from './windAttributes';
 import { cross, dot, len, norm, orthogonalize, rotate, type V3 } from './math3';
 import { MeshAccumulator, newVertex, type VertexAttrs } from './meshAccumulator';
@@ -105,9 +106,6 @@ export interface RibbonFrames {
   length: number;
 }
 
-const catmull = (p0: number, p1: number, p2: number, p3: number, f: number): number =>
-  0.5 * (2 * p1 + (-p0 + p2) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (-p0 + 3 * p1 - 3 * p2 + p3) * f * f * f);
-
 const dist = (a: V3, b: V3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 /** Resample a polyline into `segments` + 1 points (Catmull-Rom), optionally denser where it turns. */
@@ -142,7 +140,7 @@ export function resamplePath(path: readonly V3[], segments: number, adaptive: bo
     while (i < n - 2 && (imp[i + 1] as number) < target) i++;
     const span = (imp[i + 1] as number) - (imp[i] as number);
     const f = span > 1e-12 ? Math.min(1, Math.max(0, (target - (imp[i] as number)) / span)) : 0;
-    out.push([catmull(P(i - 1, 0), P(i, 0), P(i + 1, 0), P(i + 2, 0), f), catmull(P(i - 1, 1), P(i, 1), P(i + 1, 1), P(i + 2, 1), f), catmull(P(i - 1, 2), P(i, 2), P(i + 1, 2), P(i + 2, 2), f)]);
+    out.push([catmullRom(P(i - 1, 0), P(i, 0), P(i + 1, 0), P(i + 2, 0), f), catmullRom(P(i - 1, 1), P(i, 1), P(i + 1, 1), P(i + 2, 1), f), catmullRom(P(i - 1, 2), P(i, 2), P(i + 1, 2), P(i + 2, 2), f)]);
   }
   out[0] = [P(0, 0), P(0, 1), P(0, 2)];
   out[m] = [P(n - 1, 0), P(n - 1, 1), P(n - 1, 2)];

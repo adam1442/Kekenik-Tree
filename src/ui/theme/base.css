@@ -249,3 +249,15 @@ input {
   scrollbar-width: thin;
   scrollbar-color: var(--kt-slider-track) transparent;
 }
+.kt-statusbar-action {
+  margin-left: var(--kt-space-3);
+  padding: 0 var(--kt-space-3);
+  border: 1px solid var(--kt-gizmo-orange);
+  border-radius: var(--kt-radius-xs);
+  background: transparent;
+  color: var(--kt-gizmo-orange);
+  font-size: inherit;
+  cursor: pointer;
+}
+.kt-statusbar-action:hover { background: var(--kt-gizmo-orange); color: var(--kt-gizmo-ink); }
+.kt-statusbar-action[hidden] { display: none; }

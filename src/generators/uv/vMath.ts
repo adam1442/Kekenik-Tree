@@ -22,6 +22,8 @@ export interface VInput {
   radius: ArrayLike<number>;
   /** Radius the U tile count was derived from (thickest ring). */
   refRadius: number;
+  /** Tile count of every ring when it changes along the branch (taper compensation): the aspect-ratio style then follows the local circumference. */
+  uTilesRing?: ArrayLike<number>;
 }
 
 /** Fraction of the reference radius below which the radius used for V density never drops (Pinch 0 = 2 %, 1 = 50 %). */
@@ -55,19 +57,23 @@ export function atS(s: ArrayLike<number>, v: ArrayLike<number>, at: number): num
   return (v[lo] as number) + ((v[hi] as number) - (v[lo] as number)) * f;
 }
 
-/** V per ring. Non-decreasing, 0 at the base of the branch (arc length 0) before Anchor / Offset are applied. */
+/**
+ * V per ring. With `uTilesRing` (taper compensation) the Absolute and aspect-ratio styles advance V by the local circumference, so one
+ * V tile is as long as one U tile is wide whatever the radius. Non-decreasing, 0 at the base of the branch (arc length 0) before Anchor / Offset are applied. */
 export function computeRingV(i: VInput): Float64Array {
   const n = i.s.length;
   const v = new Float64Array(n);
   if (n === 0) return v;
   const metres = Math.max(1e-4, i.metresPerTile);
   const total = Math.max(1e-9, i.s[n - 1] as number);
-  if (i.style === 'absolute') {
+  if (i.style === 'absolute' && !i.uTilesRing) {
     for (let k = 0; k < n; k++) v[k] = ((i.s[k] as number) * i.scale) / metres;
   } else if (i.style === 'relative') {
     for (let k = 0; k < n; k++) v[k] = ((i.s[k] as number) / total) * i.scale;
   } else {
-    const density = (k: number): number => (i.scale * i.uTiles) / (TWO_PI * aspectRadius(i.radius[k] as number, i.refRadius, i.skew, i.pinch));
+    const tiles = (k: number): number => i.uTilesRing?.[k] ?? i.uTiles;
+    const skew = i.uTilesRing ? 1 : i.skew;
+    const density = (k: number): number => (i.scale * tiles(k)) / (TWO_PI * aspectRadius(i.radius[k] as number, i.refRadius, skew, i.pinch));
     for (let k = 1; k < n; k++) {
       const ds = Math.max(0, (i.s[k] as number) - (i.s[k - 1] as number));
       v[k] = (v[k - 1] as number) + 0.5 * (density(k - 1) + density(k)) * ds;

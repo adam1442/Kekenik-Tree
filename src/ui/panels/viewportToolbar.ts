@@ -1,3 +1,4 @@
+import { EDIT_MODE_FEATURES } from '@/app/editModes';
 import { commandItem } from '@/app/menus';
 import { getSeason, getSeasonFlag, setSeason, setSeasonFlag } from '@/app/seasonControl';
 import { setWindParam } from '@/app/windControl';
@@ -60,8 +61,8 @@ export function buildViewportToolbar(app: AppContext, ctx: PanelContext): HTMLEl
   const seg = h('div', 'kt-tb-seg');
   const modeSpecs: [string, string, string][] = [
     ['leafCircle', 'Generator', 'Generator mode: edit the global parameters of the selected node'],
-    ['nodes', 'Node', 'Node mode: click one branch / trunk / spine and edit only that instance (Esc clears, Up parent, Down children, H hide, Del prune, Alt+drag marquee)'],
-    ['brush', 'Freehand', `Freehand: ${NA}`],
+    ['nodes', 'Node', 'Node mode: click one branch / trunk / spine and edit only that instance (Esc clears, Up parent, Down children, H hide, Del delete, Alt+drag marquee). Tab cycles the modes'],
+    ['brush', 'Freehand', EDIT_MODE_FEATURES.freehandEnabled ? 'Freehand mode: edit the geometry directly' : `Freehand: ${NA}`],
   ];
   modeSpecs.forEach(([ic, label, title], i) => {
     const id = EDIT_MODES[i] as EditMode;
@@ -69,7 +70,7 @@ export function buildViewportToolbar(app: AppContext, ctx: PanelContext): HTMLEl
     b.type = 'button';
     b.title = title;
     b.setAttribute('aria-label', `${label} mode`);
-    if (id === 'freehand') b.disabled = true;
+    if (id === 'freehand' && !EDIT_MODE_FEATURES.freehandEnabled) b.disabled = true;
     else b.addEventListener('click', () => store.set({ editMode: id }));
     seg.append(b);
   });
@@ -218,6 +219,11 @@ export function buildViewportToolbar(app: AppContext, ctx: PanelContext): HTMLEl
       const limits = DEBUG_VIEW_LIMITS;
       body.append(
         popSelect('View mode', VIEW_MODES.map((m) => ({ value: m, label: VIEW_MODE_LABELS[m] })), () => store.get().viewMode, (v) => store.set({ viewMode: v as ViewMode })),
+        popHeading('UV views'),
+        popSlider('Target density (texels/m)', 64, 8192, 64, () => store.get().uvView.targetDensity, (v) => store.set({ uvView: { ...store.get().uvView, targetDensity: v } }), 0),
+        popSelect('Texture size', [256, 512, 1024, 2048, 4096].map((n) => ({ value: String(n), label: `${n} px` })), () => String(store.get().uvView.textureSize), (v) => store.set({ uvView: { ...store.get().uvView, textureSize: Number(v) } })),
+        popToggle('UV checker: 1 m squares', () => store.get().uvView.metricChecker, (v) => store.set({ uvView: { ...store.get().uvView, metricChecker: v } })),
+        popNote('Texel density: blue = a quarter of the target or less, green = on target, red = four times or more. UV stretching: green = isotropic, red = stretched or pinched.'),
         popSlider('Normal length (m)', limits.normalLength.min, 0.5, 0.005, () => getDebugView().normalLength, (v) => setDebugView({ normalLength: v }), 3),
         popSlider('Point size (px)', limits.pointSize.min, limits.pointSize.max, 1, () => getDebugView().pointSize, (v) => setDebugView({ pointSize: v }), 0),
         popHeading('Quality'),
@@ -262,7 +268,7 @@ export function buildViewportToolbar(app: AppContext, ctx: PanelContext): HTMLEl
       body.append(
         popToggle('Axis gizmo', () => store.get().showAxes, (v) => store.set({ showAxes: v })),
         popToggle('Spines on top', () => store.get().spinesOnTop, (v) => store.set({ spinesOnTop: v })),
-        popToggle('Local space', () => false, () => undefined, NA),
+        popToggle('Local space (off = World)', () => store.get().gizmoSpace === 'local', (v) => store.set({ gizmoSpace: v ? 'local' : 'world' })),
         popNote('Wind arrow, force handles and the Tree disc handle follow their own nodes / the Wind popover.'),
       );
     }),

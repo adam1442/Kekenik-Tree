@@ -2,6 +2,7 @@ import type { GraphJSON } from '@/contracts/project';
 import { H_SPACING, tidyTreeLayout } from '@/graph/model/layout';
 import { GraphModel } from '@/graph/model/graphModel';
 import type { ParamValue } from '@/contracts/params';
+import { pinLegacySpine } from '../helpers/graphSpec';
 
 type Spec = { id: string; type: string; name: string; parent: string | null; params?: Record<string, ParamValue> };
 
@@ -100,6 +101,7 @@ export function starterGraph(): GraphJSON {
 
   for (const s of specs) {
     const node = model.addNode({ id: s.id, type: s.type, name: s.name });
+    pinLegacySpine(node);
     for (const [pid, value] of Object.entries(s.params ?? {})) {
       const cur = node.params[pid];
       if (cur) node.params[pid] = { ...cur, value };

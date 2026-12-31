@@ -1,6 +1,7 @@
 import type { MaterialDef } from '@/contracts/material';
 import type { NodeDef } from '@/contracts/nodes';
 import { getBool, getNumber, getString, type RGBA } from '@/contracts/params';
+import { SHADING_OPTIONS, shadingFromLabel } from '@/materials/foliageShading';
 import { PORT } from '@/graph/ports';
 import { section } from '../shared/builders';
 import { attachOut } from '../shared/ports';
@@ -30,6 +31,7 @@ export const nodeDefs: NodeDef[] = [
     ports: [attachOut('Material')],
     params: [
       main.bool('twoSided', 'Two-sided', false),
+      main.enumOf('shadingModel', 'Shading', 'Auto', SHADING_OPTIONS, { tooltip: 'Lighting model: Foliage adds sheen, wrapped diffuse and back-light; Standard never does; Auto uses Foliage for cut-outs and materials with a Subsurface amount. Two-sided does not change it.' }),
       main.float('season', 'Season', 0, { min: 0, max: 1, curve: true }),
       vars.color('variation1', 'Variation 1', [0.3, 0.38, 0.05, 1]),
       vars.color('variation2', 'Variation 2', [0.57, 0.74, 0.28, 1]),
@@ -50,6 +52,7 @@ export const nodeDefs: NodeDef[] = [
         name: ctx.name,
         meshes: [],
         twoSided: getBool(p, 'twoSided'),
+        shadingModel: shadingFromLabel(getString(p, 'shadingModel', 'auto')),
         season: null,
         variations: [colorOf(p.variation1?.value, [1, 1, 1, 1]), colorOf(p.variation2?.value, [1, 1, 1, 1]), colorOf(p.variation3?.value, [1, 1, 1, 1])],
         variationAmount: getNumber(p, 'variationAmount', 0.5),

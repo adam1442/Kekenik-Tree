@@ -1,4 +1,4 @@
-import { OUTPUT_KEY, type EvaluationSummary, type SceneCollisionStats, type NodeDiagnostic, type NodeMessage, type NodeState } from '@/contracts/engine';
+import { OUTPUT_KEY, type EvaluationSummary, type EvaluationTiming, type SceneCollisionStats, type NodeDiagnostic, type NodeMessage, type NodeState } from '@/contracts/engine';
 import { meshTriangleCount } from '@/contracts/mesh';
 import { CancelledError, type CancellationToken, type NodeDef, type NodeInputs, type NodeOutputs } from '@/contracts/nodes';
 import { getBool, getNumber, getString } from '@/contracts/params';
@@ -12,13 +12,13 @@ import { getParentAttachments } from '@/geometry/attachments';
 import { getNodeDef } from '@/graph/registry';
 import { PORT } from '@/graph/ports';
 import { assembleScene, type NodeResult } from './assemble';
-import { runCollisionPass, type CollisionPassResult } from './collisionPass';
+import { createCollisionMemo, runCollisionPass } from './collisionPass';
 import { EvalCache, estimateBytes } from './cache';
 import { hashString } from './hash';
 import { now, yieldToEventLoop } from './scheduler';
 import { deriveNodeSeed } from './seeds';
 import type { GraphSnapshot, SnapshotEdge, SnapshotNode } from './snapshot';
-import { topologicalOrder, upstreamOf } from './topology';
+import { downstreamOf, topologicalOrder, upstreamOf } from './topology';
 
 export interface EvaluateOptions {
   /** Project (global) seed. */
@@ -35,6 +35,11 @@ export interface EvaluateOptions {
   logger?: Logger;
   /** Run the leaf-collision post pass (default true). The host turns it off for the first, plain pass so the leaves pop in when it is done. */
   collision?: boolean;
+  /**
+   * Interactive preview (slider drag): the `dirty` nodes and everything downstream of them are evaluated at the coarser
+   * `lod`; all other nodes keep `EvaluateOptions.lod` and therefore hit the cache of the last full result.
+   */
+  interactive?: { lod: number; dirty: ReadonlySet<string> };
 }
 
 const KEY_VERSION = 'k1';
@@ -90,8 +95,8 @@ function validateOutputs(raw: unknown): NodeOutputs {
 export class GraphEvaluator {
   readonly cache: EvalCache;
   private runCounter = 0;
-  /** Last collision pass result (key = settings + keys of every participating node). */
-  private readonly collisionMemo = new Map<string, CollisionPassResult>();
+  /** Last collision pass result (key = settings + keys of every participating node) and the patched leaf results. */
+  private readonly collisionMemo = createCollisionMemo();
 
   constructor(cache: EvalCache = new EvalCache()) {
     this.cache = cache;
@@ -148,6 +153,9 @@ export class GraphEvaluator {
     const solos = snap.nodes.filter((n) => n.solo && n.enabled).map((n) => n.id);
     const needed = solos.length > 0 ? upstreamOf(snap, solos) : null;
 
+    const prepareMs = now() - t0;
+    let keyMs = 0;
+    const coarse = opts.interactive ? downstreamOf(snap, opts.interactive.dirty) : null;
     let evaluated = 0;
     let cached = 0;
     let skipped = 0;
@@ -230,14 +238,17 @@ export class GraphEvaluator {
         results.set(id, { key, outputs, visible: false, instances: 0 });
         continue;
       }
+      const keyStart = now();
       inputTokens.sort();
+      const nodeLod = coarse?.has(id) && opts.interactive ? Math.max(opts.lod, opts.interactive.lod) : opts.lod;
       const perNodeSeed = getNumber(node.params, 'seed', 0);
       const nodeSeed = deriveNodeSeed(opts.seed, id, perNodeSeed);
       const named = NAMED_CATEGORIES.has(def.category) ? `|${node.name}` : '';
       const endClaims = collectEndClaims(claimCandidates, id);
       const claimsKey = endClaims.length > 0 ? JSON.stringify(endClaims) : '';
-      const key = `${id}:${hashString([KEY_VERSION, def.type, def.version ?? 1, node.paramsHash, nodeSeed, opts.lod, inputTokens.join(','), named, def.dependencyKey?.(node.params) ?? '', usesContainers(node.params) ? volumesKey : '', claimsKey].join('|'))}`;
+      const key = `${id}:${hashString([KEY_VERSION, def.type, def.version ?? 1, node.paramsHash, nodeSeed, nodeLod, inputTokens.join(','), named, def.dependencyKey?.(node.params) ?? '', usesContainers(node.params) ? volumesKey : '', claimsKey].join('|'))}`;
       const hit = this.cache.get(key);
+      keyMs += now() - keyStart;
       if (hit) {
         cached += 1;
         if (hit.error) {
@@ -257,7 +268,7 @@ export class GraphEvaluator {
       try {
         const parentIn = inputs[PORT.parent]?.[0];
         const parentAttach = parentIn && parentIn.kind === 'Structure' ? parentIn.value.attachments : undefined;
-        const raw = await def.evaluate({ nodeId: id, name: node.name, rng: new Rng(nodeSeed), seed: nodeSeed, cancel: opts.token, lod: opts.lod, logger, getParentAttachments: (key) => getParentAttachments(parentAttach, key), forceVolumes, ...(endClaims.length > 0 ? { endClaims } : {}), ...(hierarchyParent.has(id) ? { parentType: byId.get(hierarchyParent.get(id) as string)?.type } : {}) }, inputs, node.params);
+        const raw = await def.evaluate({ nodeId: id, name: node.name, rng: new Rng(nodeSeed), seed: nodeSeed, cancel: opts.token, lod: nodeLod, logger, getParentAttachments: (key) => getParentAttachments(parentAttach, key), forceVolumes, ...(endClaims.length > 0 ? { endClaims } : {}), ...(hierarchyParent.has(id) ? { parentType: byId.get(hierarchyParent.get(id) as string)?.type } : {}) }, inputs, node.params);
         opts.token.throwIfCancelled();
         const outputs = validateOutputs(inheritLighting(raw, parentIn));
         const ms = now() - started;
@@ -286,6 +297,7 @@ export class GraphEvaluator {
       if (d && d.state !== 'skipped') d.messages = [...d.messages, { level: 'error', text }];
     }
     this.cache.retainNodes(new Set(snap.nodes.map((n) => n.id)));
+    const nodesDoneAt = now();
     let collisionStats: SceneCollisionStats | undefined;
     if (opts.collision !== false) {
       const pass = await runCollisionPass(snap, order, results, lookup, { lod: opts.lod, token: opts.token, budgetMs: budget, yieldFn }, this.collisionMemo);
@@ -294,6 +306,7 @@ export class GraphEvaluator {
         collisionStats = pass.stats;
       }
     }
+    const collisionDoneAt = now();
     const scene = assembleScene(snap, order, results, lookup, collisionStats);
     const edgeLabels = new Map<string, string>();
     for (const e of snap.edges) {
@@ -301,7 +314,9 @@ export class GraphEvaluator {
       const n = results.get(e.toNode)?.instances ?? 0;
       if (n > 0) edgeLabels.set(e.id, n.toLocaleString('en-US'));
     }
-    return { run, lod: opts.lod, preview: opts.preview ?? false, totalMs: now() - t0, evaluated, cached, skipped, errors, diagnostics, edgeLabels, scene };
+    const end = now();
+    const timing: EvaluationTiming = { prepareMs, keyMs, nodesMs: nodesDoneAt - t0 - prepareMs - keyMs, collisionMs: collisionDoneAt - nodesDoneAt, assembleMs: end - collisionDoneAt };
+    return { run, lod: opts.lod, preview: opts.preview ?? false, totalMs: end - t0, evaluated, cached, skipped, errors, diagnostics, edgeLabels, scene, timing };
   }
 }
 

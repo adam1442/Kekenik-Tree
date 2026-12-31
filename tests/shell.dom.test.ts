@@ -41,6 +41,8 @@ vi.mock('@/viewport/viewport', async () => {
     refreshContent(): void {}
     setVertexColorPacking(): void {}
     setLightmapResolution(): void {}
+    setUvView(): void {}
+    setUvLegendListener(): void {}
     requestRender(): void {}
     dispose(): void {}
   },

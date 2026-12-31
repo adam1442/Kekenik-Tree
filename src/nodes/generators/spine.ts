@@ -1,4 +1,5 @@
 import { curveToLUT, evaluateCurve, sampleCurveLUT, type Curve } from '@/contracts/curve';
+import type { VarianceValue } from '@/contracts/variance';
 import { lodLengthFactor, readGeneratorLod } from './dynamicLodParams';
 import type { CancellationToken, NodeInputs } from '@/contracts/nodes';
 import { getBool, getNumber, getString, type NodeParams } from '@/contracts/params';
@@ -6,6 +7,9 @@ import { clamp, deg2rad } from '@/core/math';
 import { createSimplex, type SimplexNoise } from '@/core/noise';
 import type { Rng } from '@/core/rng';
 import { sampleVariance } from '@/graph/engine/seeds';
+import { InstanceKind } from '@/instances/types';
+import type { InstanceHandle, PieceHost } from '@/instances/scope';
+import { applyHalfEdits, tiltContinuation } from './pieceSupport';
 import { clampRadius, compensateTipRadii, createRadiusNoise, exceedsKillRatio, irregularityEndFade, isSpineOnly, skinBaseRadius, type RadiusNoise, type SkinRadiusSettings } from '@/generators/skin';
 import {
   LENGTH_BASIS,
@@ -39,6 +43,7 @@ import {
   zigzagSegmentLength,
 } from '@/generators/spine';
 import { WIND_HOST_ATTR } from '@/geometry/windAttributes';
+import { compileNaturalSettings, createNaturalStepper, type NaturalSettings } from './spineNatural';
 import {
   EXTENSION_ATTR,
   EXTENSION_GROUP_VALUE,
@@ -152,7 +157,7 @@ export interface CompiledSpineConfig {
   readonly radialBasis: string;
 
   readonly lengthBase: number;
-  readonly lengthVar: number;
+  readonly lengthVar: VarianceValue;
   readonly matchOneVTile: boolean;
   readonly vTileAspect: number;
   readonly stopShapeControl: boolean;
@@ -174,7 +179,7 @@ export interface CompiledSpineConfig {
   readonly crownHeight: number;
 
   readonly radiusBase: number;
-  readonly radiusVar: number;
+  readonly radiusVar: VarianceValue;
   readonly minRadius: number;
   readonly taperBase: number;
   readonly parentRadiusInfluence: number;
@@ -183,21 +188,21 @@ export interface CompiledSpineConfig {
   readonly skinRadius: SkinRadiusSettings;
 
   readonly spreadDeg: number;
-  readonly spreadVar: number;
+  readonly spreadVar: VarianceValue;
   readonly startRollDeg: number;
-  readonly startRollVar: number;
+  readonly startRollVar: VarianceValue;
   readonly pitchDeg: number;
-  readonly pitchVar: number;
+  readonly pitchVar: VarianceValue;
   readonly spineRollDeg: number;
   readonly alignment: number;
   readonly weldStart: boolean;
   readonly unify: boolean;
 
   readonly curvatureBase: number;
-  readonly curvatureVar: number;
+  readonly curvatureVar: VarianceValue;
   readonly straightness: number;
   readonly twistDeg: number;
-  readonly twistVar: number;
+  readonly twistVar: VarianceValue;
 
   readonly earlyNoiseAmount: number;
   readonly earlyNoiseFreq: number;
@@ -218,7 +223,7 @@ export interface CompiledSpineConfig {
   readonly termination: string;
   readonly breakChance: number;
   readonly breakSpot: number;
-  readonly breakSpotVar: number;
+  readonly breakSpotVar: VarianceValue;
   readonly breakSeed: number;
 
   readonly jinkAmount: number;
@@ -230,7 +235,7 @@ export interface CompiledSpineConfig {
   readonly pathAmount: number;
   readonly pathLength: number;
   readonly pathOffset: number;
-  readonly pathOffsetVar: number;
+  readonly pathOffsetVar: VarianceValue;
   readonly pathTwistRad: number;
   readonly pathLut: Float32Array | null;
 
@@ -258,6 +263,8 @@ export interface CompiledSpineConfig {
   readonly taperLut: Float32Array | null;
   readonly curvatureLut: Float32Array | null;
   readonly noiseAmountLut: Float32Array | null;
+  /** Natural noise model, Perturbance, growth tendencies (all neutral by default). */
+  readonly natural: NaturalSettings;
   readonly earlyNoiseLut: Float32Array | null;
   readonly earlyThresholdLut: Float32Array | null;
   readonly flareLut: Float32Array | null;
@@ -438,6 +445,7 @@ export function compileSpineConfig(
     radiusProfileLut: radiusProfileCurve ? curveToLUT(radiusProfileCurve, 256) : null,
     taperLut: params.taper?.curve ? curveToLUT(params.taper.curve, 256) : null,
     curvatureLut: params.curvature?.curve ? curveToLUT(params.curvature.curve, 256) : null,
+    natural: compileNaturalSettings(params),
     noiseAmountLut: params.noiseAmount?.curve ? curveToLUT(params.noiseAmount.curve, 256) : null,
     earlyNoiseLut: params.earlyNoiseAmount?.curve ? curveToLUT(params.earlyNoiseAmount.curve, 256) : null,
     earlyThresholdLut: params.earlyNoiseThreshold?.curve ? curveToLUT(params.earlyNoiseThreshold.curve, 256) : null,
@@ -485,6 +493,8 @@ export interface SpineSpawnSpec {
   parentRadialSegments?: number;
   /** Counters the caller turns into node messages (optional). */
   notes?: SpineNotes;
+  /** Node mode: registers the halves (and the continuations of a virtual split) this spine creates as instances of their own. */
+  pieces?: PieceHost;
 }
 
 /** Things worth telling the user that the spine noticed while growing (the caller reports them once per node). */
@@ -733,7 +743,18 @@ export function growSpineIntoBuilder(
   denseNrm[1] = curN[1];
   denseNrm[2] = curN[2];
 
+  const effectiveTaperScale = splitsHere ? 0.35 : cfg.termination === 'blunt' ? 0.35 : isBroken ? 0.65 : 1;
   const dtStep = activeLength / steps;
+  const natural = createNaturalStepper(cfg, {
+    fullLength,
+    activeLength,
+    steps,
+    generation: spec.generation,
+    baseRadius,
+    phase: noisePhase,
+    radiusAt: (f) => evaluateSpineRadius(cfg, baseRadius, f, noisePhase, effectiveTaperScale),
+    rng,
+  });
   const curlActive = cfg.curlUp !== 0 || cfg.curlRight !== 0 || cfg.curlOut !== 0;
   const curlUpV: Vec3 = v3Norm(spec.parentTangent);
   const curlOutRaw: Vec3 = [
@@ -755,7 +776,7 @@ export function growSpineIntoBuilder(
     let nextDir: Vec3 = [curT[0], curT[1], curT[2]];
 
     // Early noise perturbs growth direction incrementally, damped near base by straightness
-    if (cfg.earlyNoiseAmount > 0) {
+    if (cfg.earlyNoiseAmount > 0 && cfg.natural.model === 'legacy') {
       const straightDamp = noiseKeep(f, cfg.straightness);
       const eCurve = cfg.earlyNoiseLut ? sampleCurveLUT(cfg.earlyNoiseLut, f) : 1;
       const gate = earlyNoiseGate(f, cfg.earlyNoiseThreshold, cfg.earlyThresholdLut ? sampleCurveLUT(cfg.earlyThresholdLut, f) : 1);
@@ -795,6 +816,9 @@ export function growSpineIntoBuilder(
         nextDir = rotateAroundAxis(nextDir, curB, zigzagKick(zigFlip++, cfg.zigzag * 0.45));
       }
     }
+
+    // Natural noise (curl), Perturbance, phototropism and droop: heading changes per metre of arc length
+    if (natural) natural.apply(nextDir, curN, curB, f, dtStep);
 
     // Root subterranean profile: hug surface horizontally near trunk, then dive underground
     if (cfg.isRoot) {
@@ -842,7 +866,7 @@ export function growSpineIntoBuilder(
 
   // Pass 2: Late noise displacement in the local RMF (N, B) plane, pinned at s = 0. Smooth low-pass filters the offsets and fades them out (1 = straight)
   const lateAmpScale = cfg.noiseAmountBase * (1 - cfg.noiseSmooth);
-  if (lateAmpScale > 1e-5 && cfg.noiseFrequency > 1e-5) {
+  if (cfg.natural.model === 'legacy' && lateAmpScale > 1e-5 && cfg.noiseFrequency > 1e-5) {
     const raw = new Float32Array(denseCount * 2);
     const weight = new Float32Array(denseCount);
     for (let s = 1; s < denseCount; s++) {
@@ -960,9 +984,6 @@ export function growSpineIntoBuilder(
   const outTwists = new Float32Array(outCount);
   const outU = new Float32Array(outCount);
 
-  const effectiveTaperScale =
-    splitsHere ? 0.35 : cfg.termination === 'blunt' ? 0.35 : isBroken ? 0.65 : 1;
-
   for (let k = 0; k < outCount; k++) {
     const si = sampleIdx[k] as number;
     const localU = si / (denseCount - 1);
@@ -1037,9 +1058,14 @@ export function growSpineIntoBuilder(
     const tipRadius = outRad[outCount - 1] as number;
     // Virtual split (Count 2): the fork starts a fixed fraction back on the stub and both halves leave it with Extensions > Spread
     const axisStart = sampleSpineBack(outPos, outCount, isPairStub ? activeLength * VIRTUAL_SPLIT_FORK_FRACTION : splitTransitionLength(tipRadius, activeLength));
-    const splitSettings: SplitSettings = isPairStub
+    // Node mode: each half is an instance of its own; its edits (angle, thickness) shape the plan
+    const halfHandles = spec.pieces
+      ? ([1, 2] as const).map((side) => (spec.pieces as PieceHost).scope.spawnPiece((spec.pieces as PieceHost).owner, InstanceKind.Half, side, builder))
+      : null;
+    const baseSettings: SplitSettings = isPairStub
       ? { ...cfg.splits.settings, balance: 0.5, spread1Deg: cfg.extension.spreadDeg, spread2Deg: cfg.extension.spreadDeg, expand1: 1, expand2: 1, dominance: 0, mode: 'y', lateralChance: 0 }
       : sampledSplit.settings;
+    const splitSettings = applyHalfEdits(baseSettings, halfHandles ? [halfHandles[0] as InstanceHandle, halfHandles[1] as InstanceHandle] : null);
     const plan = planSplit({
       end: { position: tip, tangent, up: spec.initialFrame.normal, radius: tipRadius },
       parentLength: activeLength,
@@ -1056,6 +1082,11 @@ export function growSpineIntoBuilder(
       builder.setBranchExtra(added.branchId, SPLIT_ATTR, splitFlags('parent'));
       const parentPoint = added.start + (axisStart.index ?? outCount - 1);
       for (const lobe of plan.lobes) {
+        const half = halfHandles?.[lobe.side - 1];
+        if (half) {
+          half.branchStart = builder.branchCount;
+          half.pointStart = builder.pointCount;
+        }
         const lobeAges = new Float32Array(lobe.ringCount).fill(0.05);
         const sideBranch = builder.addPolylineBranch({
           parentBranch: added.branchId,
@@ -1070,6 +1101,7 @@ export function growSpineIntoBuilder(
           radialSides,
         });
         if (sideBranch.branchId < 0) continue;
+        if (half) spec.pieces?.scope.finish(half, builder);
         builder.setBranchExtra(sideBranch.branchId, SPLIT_ATTR, (lobe.side === 1 ? SplitFlag.Side1 : SplitFlag.Side2) | (lobe.kind === 'fat' ? SplitFlag.Fat : 0));
         builder.setBranchExtra(sideBranch.branchId, EXTENSION_ATTR, 1);
         builder.setBranchExtra(sideBranch.branchId, SPINE_ORIGIN_ATTR, SpineOrigin.SplitHalf);
@@ -1083,11 +1115,17 @@ export function growSpineIntoBuilder(
         }
         if (cfg.extension.normalSmooth > 0) builder.setBranchExtra(sideBranch.branchId, EXTENSION_SMOOTH_ATTR, cfg.extension.normalSmooth);
         written += 1;
-        if (isPairStub) {
+        if (isPairStub && half?.pruned !== true) {
           // Virtual split: each half of the fork is continued by one real extension (own RNG stream per side)
           const d = lobe.openEnd.direction;
           const f = lobe.openEnd.frame;
           const extBranchId = builder.branchCount;
+          const ext = spec.pieces && half ? spec.pieces.scope.spawnPiece(half, InstanceKind.Extension, lobe.side, builder) : null;
+          if (ext?.pruned === true) continue;
+          const extFrame = tiltContinuation(
+            { tangent: [d[0], d[1], d[2]], normal: [f.normal[0], f.normal[1], f.normal[2]], binormal: [f.binormal[0], f.binormal[1], f.binormal[2]] },
+            ext?.rotationOffsetRad ?? 0,
+          );
           written += growSpineIntoBuilder(
             cfg,
             {
@@ -1095,7 +1133,7 @@ export function growSpineIntoBuilder(
               parentPoint: sideBranch.end,
               generation: spec.generation,
               origin: [lobe.openEnd.position[0], lobe.openEnd.position[1], lobe.openEnd.position[2]],
-              initialFrame: { tangent: [d[0], d[1], d[2]], normal: [f.normal[0], f.normal[1], f.normal[2]], binormal: [f.binormal[0], f.binormal[1], f.binormal[2]] },
+              initialFrame: extFrame,
               parentTangent: [d[0], d[1], d[2]],
               parentU: 1,
               parentLength: spec.parentLength,
@@ -1104,7 +1142,8 @@ export function growSpineIntoBuilder(
               isExtension: true,
               extensionIndex: lobe.side - 1,
               extensionCount: 1,
-              ...(spec.lengthScale !== undefined ? { lengthScale: spec.lengthScale } : {}),
+              ...(spec.lengthScale !== undefined || ext ? { lengthScale: (spec.lengthScale ?? 1) * (ext?.lengthScale ?? 1) } : {}),
+              ...(ext ? { radiusScale: ext.radiusScale, pieces: { scope: (spec.pieces as PieceHost).scope, owner: ext } } : {}),
               ...(spec.side !== undefined ? { side: spec.side } : {}),
               ...(spec.parentLengthSegments !== undefined ? { parentLengthSegments: spec.parentLengthSegments } : {}),
               parentRadialSegments: Math.max(3, Math.round(radialSides / 2)),
@@ -1116,6 +1155,7 @@ export function growSpineIntoBuilder(
           );
           // The extension grows from the half just added to this very skeleton: wind inherits from it
           if (builder.branchCount > extBranchId) builder.setBranchExtra(extBranchId, WIND_HOST_ATTR, 1);
+          if (ext) spec.pieces?.scope.finish(ext, builder);
         }
       }
     }

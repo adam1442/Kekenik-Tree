@@ -52,6 +52,8 @@ export interface UvMapping {
   tilingSeed: number;
   /** Cut real geometry (doubled ring vertices) at every whole U tile border so each tile is its own UV island (UV seams). */
   createSeams: boolean;
+  /** Whole tile count around a ring that follows its radius (constant texel density along a tapering branch); V follows the local circumference. */
+  taperTiles: boolean;
 }
 
 export const DEFAULT_UV_MAPPING: UvMapping = {
@@ -77,6 +79,7 @@ export const DEFAULT_UV_MAPPING: UvMapping = {
   vTolerance: 0.1,
   tilingSeed: 0,
   createSeams: false,
+  taperTiles: false,
 };
 
 /** Skeleton attributes written by the tube mesher so children / extensions can continue the parent's mapping. */

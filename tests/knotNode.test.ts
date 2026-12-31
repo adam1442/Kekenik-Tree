@@ -212,10 +212,21 @@ describe('Knot node', () => {
   });
 });
 
-describe('Knot on a generated trunk', () => {
+/** Tile count the skeleton stores at the point closest in height to `z`. */
+function localTiles(sk: Skeleton, attr: Float32Array, z: number): number {
+  let best = 0;
+  for (let k = 1; k < sk.count; k++) if (Math.abs((sk.position[k * 3 + 2] as number) - z) < Math.abs((sk.position[best * 3 + 2] as number) - z)) best = k;
+  return attr[best] as number;
+}
+
+describe.each([
+  ['constant tile count', {}],
+  ['taper-compensated tile counts (UV > U > Taper compensation)', { uvTaperTiles: true, taper: 0.9, radius: 0.4 }],
+])('Knot on a generated trunk, %s', (_name, trunkOver) => {
   it('matches the UV of the real trunk mesh (frames and mapping come from the generator)', () => {
     const def = getNodeDef('generator.trunk')!;
     const tp = defaultParams(def.params);
+    for (const [k, v] of Object.entries(trunkOver)) tp[k] = { ...(tp[k] as NodeParams[string]), value: v as never };
     const trunkCtx: NodeContext = { ...ctx(0, 11), nodeId: 'trunk', name: 'Trunk' };
     const trunkOut = evaluateTrunk(trunkCtx, { parent: [] }, tp);
     const children = trunkOut.children;
@@ -226,7 +237,7 @@ describe('Knot on a generated trunk', () => {
     const out = evaluateKnot(ctx(0, 5), { parent: [children] }, knotParamsOf({ number: 10, outerShapeAmount: 0.1 }));
     const mesh = meshOf(out);
     const outer = mesh.slots[0]!;
-    const tiles = sk.attributes.get('uvTiles')![0] as number;
+    const tileAttr = sk.attributes.get('uvTiles')!;
     const used = new Set<number>();
     for (let k = outer.indexStart; k < outer.indexStart + outer.indexCount; k++) used.add(mesh.indices[k] as number);
     let checked = 0;
@@ -235,6 +246,7 @@ describe('Knot on a generated trunk', () => {
       let best = Infinity;
       let bu = 0;
       let bv = 0;
+      let bz = 0;
       for (let t = 0; t < tube.positions.length / 3; t++) {
         const d = Math.hypot(
           (tube.positions[t * 3] as number) - (mesh.positions[i * 3] as number),
@@ -245,9 +257,11 @@ describe('Knot on a generated trunk', () => {
           best = d;
           bu = tube.uv0[t * 2] as number;
           bv = tube.uv0[t * 2 + 1] as number;
+          bz = tube.positions[t * 3 + 2] as number;
         }
       }
       if (best > 0.03) continue;
+      const tiles = localTiles(sk, tileAttr, bz);
       let du = (((mesh.uv0[i * 2] as number) - bu) % tiles + tiles) % tiles;
       du = Math.min(du, tiles - du);
       expect(du).toBeLessThan(tiles * 0.2);

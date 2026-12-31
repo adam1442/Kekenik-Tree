@@ -1,9 +1,12 @@
 import { clamp } from '@/core/math';
-import { parentSkin, type KnotFrame } from '@/generators/knot';
+import { attachSurface } from '@/generators/attach';
+import type { KnotFrame } from '@/generators/knot';
+import type { SkinProbe } from '@/generators/weld/skinProbe';
 import { gridShape, shapeFrames, type PlanarShape } from '@/generators/surfaceDetail';
 
 /**
- * Decal patch: a flat grid of cells projected onto the parent's skin (the same parametric skin the knot generator uses).
+ * Decal patch: a flat grid of cells projected onto the parent's skin (the shared attach surface: the displaced mesh when a probe
+ * is given, else the analytic cone).
  * Plane: x runs around the parent, y along it, the decal centre is the origin; the patch is rotated by `rotation`.
  * Every vertex sits at `offset + displacement` along the skin normal. The displacement is `height x map(u, v) x fade`, so it is
  * bounded by |height| and is exactly 0 on the border (the fade) - the border floats `offset` above the bark.
@@ -27,6 +30,8 @@ export interface DecalMeshInput {
   shape?: PlanarShape;
   /** Border fade as a fraction of the patch size (0 = no fade, max 0.5). */
   fade: number;
+  /** Mesh queries of the parent's final (displaced) skin; absent = the analytic cone of `frame`. */
+  probe?: SkinProbe | null;
 }
 
 export interface DecalMesh {
@@ -77,7 +82,7 @@ export function buildDecalMesh(inp: DecalMeshInput): DecalMesh {
   const along = new Float32Array(count);
   const skin = new Float32Array(count * 3);
   const displacement = new Float32Array(count);
-  const surface = parentSkin(inp.frame);
+  const surface = attachSurface(inp.frame, inp.probe ?? null);
   const out = new Float64Array(7);
   const surfaceNormal = new Float32Array(count * 3);
   const cosR = Math.cos(inp.rotation);

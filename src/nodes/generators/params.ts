@@ -389,9 +389,12 @@ export function spineParams(
   const s = section('Spine', 'Segment length');
   const d = section('Spine', 'Orientation');
   const sh = section('Spine', 'Shape');
+  const nm = section('Spine', 'Noise');
   const ne = section('Spine', 'Early');
   const nl = section('Spine', 'Late');
   const jk = section('Spine', 'Jink');
+  const pt = section('Spine', 'Perturbance');
+  const gr = section('Spine', 'Growth');
   const pa = section('Spine', 'Path');
   const bk = section('Spine', 'Break');
   const tm = section('Spine', 'Splits & Termination');
@@ -493,6 +496,15 @@ export function spineParams(
     s.float('zigzagLengthRelative', '+ Relative', 0.1, { min: 0, max: 1, tooltip: 'Adds this fraction of the branch length to the distance between two zigzag corners.' }),
 
     // Noise: Early (while the spine is shaped) and Late (after it is shaped)
+    nm.enumOf('noiseModel', 'Model', 'Natural', ['Natural', 'Legacy'], {
+      tooltip: 'Natural: curl noise that turns the heading per metre of arc length. Early gives the large bends (wavelength 0.4-1 x the branch length), Late the medium meander and a small fine term, so the length and taper never change. Legacy: the original noise of older projects.',
+    }),
+    nm.float('noiseRadiusExponent', 'Radius exponent', isTrunk ? -0.3 : -0.5, {
+      min: -2,
+      max: 1,
+      tooltip: 'The noise amplitude follows radius ^ exponent. Negative: thin parts wobble more than the stiff base. 0 = the same everywhere.',
+      visibleIf: { param: 'noiseModel', value: 'natural' },
+    }),
     ne.float('earlyNoiseAmount', 'Amount', isTrunk ? 0.05 : isRoot ? 0.16 : 0.08, { min: 0, max: 2, softMax: 0.8, curve: true, tooltip: 'Strength of the noise that bends the spine while it grows (chaotic). The curve changes the strength along the spine.' }),
     ne.float('earlyNoiseFrequency', 'Turbulence', 1.2, { min: 0.05, max: 15, softMax: 5, tooltip: 'How chaotic the early noise wave is: higher values change direction more often.' }),
     ne.float('earlyNoiseThreshold', 'Threshold', 0, { min: 0, max: 1, curve: true, tooltip: 'Point along the spine that must be passed before the early noise starts. The curve changes where it starts and ends.' }),
@@ -508,6 +520,18 @@ export function spineParams(
     jk.float('jinkRelative', '+ Relative', 0, { min: 0, max: 20, softMax: 4, tooltip: 'Adds this many straight segments per metre of branch length.' }),
     jk.float('jinkUniformity', 'Uniformity', 0.5, { min: 0, max: 1, tooltip: 'How similar the segment lengths are. At 1 all segments are equally long and the seed has no effect.' }),
     jk.seed('jinkSeed', 'Seed'),
+
+    // Perturbance: random heading kicks that the branch can recover from
+    pt.float('perturbDisturbance', 'Disturbance', isTrunk ? 0 : 0.12, { min: 0, max: 2, softMax: 0.6, tooltip: 'Strength of the random heading kicks along the branch (0 = off).' }),
+    pt.float('perturbFrequency', 'Jink frequency', 2, { min: 0.05, max: 30, softMax: 8, unit: '/m', tooltip: 'Kicks per metre of branch.' }),
+    pt.float('perturbJink', 'Jink amount', 0.5, { min: 0, max: 1, tooltip: '0 changes direction smoothly between kicks, 1 turns sharply and keeps nearly straight runs in between.' }),
+    pt.float('perturbReturn', 'Return', 0.35, { min: 0, max: 1, tooltip: 'Pulls the branch back to its original direction after a kick. 0 keeps the new direction.' }),
+
+    // Growth tendencies
+    gr.float('phototropism', 'Phototropism', isTrunk || isRoot ? 0 : 0.3, { min: 0, max: 2, softMax: 1, tooltip: 'Bends the growing tip towards the light (+Z). Branches of a higher order react more.' }),
+    gr.float('phototropismOrder', 'Order gain', 0.5, { min: 0, max: 3, softMax: 2, tooltip: 'Extra phototropism per generation: strength x (1 + gain x generation).' }),
+    gr.float('droop', 'Droop', isTrunk || isRoot ? 0 : 0.25, { min: 0, max: 3, softMax: 1.5, tooltip: 'Bends the branch under its own weight. Grows with length squared and with thinness: long thin branches droop most, the thick base stays stiff.' }),
+    gr.float('reactionWood', 'Reaction wood', isTrunk ? 0.1 : 0.2, { min: 0, max: 1, tooltip: 'Slight bulge on the underside of the branch where it is bent hard, most on horizontal branches. Not applied to extensions, split halves and welded rings.' }),
 
     // Path: a tile profile traced along the spine
     pa.float('pathAmount', 'Amount', 0, { min: 0, max: 20, softMax: 1, unit: 'm', tooltip: 'Size of the path deformation in metres. The Profile curve is the shape of one tile.' }),
@@ -678,9 +702,15 @@ export function weldingParams(): ParamDef[] {
       visibleIf: on,
       tooltip: 'Keeps branches whose weld failed (they are drawn without fusing) instead of removing them. Useful to find the failures.',
     }),
-    w.bool('weldForceRays', 'Force ray casts', false, {
+    w.bool('weldForceRays', 'Force ray casts', true, {
       visibleIf: on,
-      tooltip: 'Casts rays against the real parent tube (curved and tapered along its whole spine) instead of the procedural cone at the attachment: better on strongly bent parents, but more welds fail.',
+      tooltip: 'Casts rays from the parent spine against the final mesh of the parent (bumps, bark displacement, buttress and irregularity included), so the base of the branch lies exactly on the visible skin. Falls back to the parent tube where the parent has no mesh. Off = procedural cone at the attachment.',
+    }),
+    w.float('weldRelax', 'Relax scale', 0.5, {
+      min: 0,
+      max: 1,
+      visibleIf: { all: [on, { param: 'weldForceRays', value: true }] },
+      tooltip: 'Smooths the rings above the base of a ray cast weld so a rough parent skin does not make them zig-zag (0 = every ring follows the skin crossings, 1 = fully smoothed). The base ring itself always stays on the skin.',
     }),
     w.float('weldOffset', 'Offset', 1.5, {
       min: 0,
@@ -993,6 +1023,10 @@ export function uvParams(extensions = false): ParamDef[] {
       step: 0.05,
       visibleIf: whole,
       tooltip: 'Extra copies per metre of circumference, so thick branches get more (1 = one copy per metre of girth, the classic world-size tiling).',
+    }),
+    u.bool('uvTaperTiles', 'Taper compensation', false, {
+      visibleIf: whole,
+      tooltip: 'Lets the whole number of copies around the branch shrink with its radius (steps at ring boundaries) and makes V follow the local circumference, so the texel density stays constant along a tapering branch instead of stretching towards the tip. Off keeps one copy count for the whole branch (the classic look, and the default so the tiling stays that of earlier versions). Knots, Decals and Fins placed on the branch follow the local count. Not used with Create seams or the 0-1 styles.',
     }),
     u.float('uvOffsetU', 'Offset', 0, {
       min: -10,
@@ -1357,6 +1391,9 @@ export function splitHelperParams(): ParamDef[] {
 
 // ---- leaf-like generators -----------------------------------------------
 
+/** Default of the leaf Width; with a normalised cutout the Width / this value is the aspect multiplier. */
+export const LEAF_WIDTH_DEFAULT = 0.3;
+
 export function leafSkinParams(): ParamDef[] {
   const g = section('Skin', 'Geometry');
   const s = section('Skin', 'Size');
@@ -1368,7 +1405,7 @@ export function leafSkinParams(): ParamDef[] {
     cl.float('clusterAngle', 'Spread', 25, { min: 0, max: 180, unit: '°' }),
     g.enumOf('geometry', 'Geometry', 'Card', ['Card', 'Mesh']),
     g.bool('twoSided', 'Two-sided', true),
-    s.float('width', 'Width', 0.3, { min: 0.001, max: 20, softMax: 2, unit: 'm', variance: 0.1, curve: true }),
+    s.float('width', 'Width', LEAF_WIDTH_DEFAULT, { min: 0.001, max: 20, softMax: 2, unit: 'm', variance: 0.1, curve: true, tooltip: 'Card width. With a Normalised cutout it is an aspect multiplier: the leaf is Height × outline aspect wide, scaled by Width / 0.3 (the default 0.3 keeps the outline aspect).' }),
     s.float('height', 'Height', 0.5, { min: 0.001, max: 20, softMax: 2, unit: 'm', variance: 0.1, curve: true }),
     c.enumOf('cardType', 'Type', 'Curved', ['Quad', 'Curved', 'Bent']),
     c.enumOf('outline', 'Outline', 'Rect', ['Rect', 'Oval', 'Pointed', 'Heart'], { tooltip: 'Blade outline of Mesh geometry (cards use the texture opacity).' }),

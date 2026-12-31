@@ -35,6 +35,43 @@ export function placedMetric(cutout: CutoutMesh, width: number, height: number):
   return { w: Math.max(1e-5, width * s), h: Math.max(1e-5, height * s) };
 }
 
+/** Smallest outline extent (UV) used as a size reference, so a degenerate outline cannot divide by zero. */
+const MIN_OUTLINE_EXTENT = 0.01;
+
+/** Bounding box of the outline in UV units (pivot independent). */
+export function outlineBounds(cutout: Pick<CutoutMesh, 'outline'>): { w: number; h: number } {
+  const pts = (cutout.outline ?? []).filter(finite2);
+  if (pts.length === 0) return { w: 1, h: 1 };
+  let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+  for (const [u, v] of pts) {
+    minU = Math.min(minU, u); maxU = Math.max(maxU, u);
+    minV = Math.min(minV, v); maxV = Math.max(maxV, v);
+  }
+  return { w: Math.max(MIN_OUTLINE_EXTENT, maxU - minU), h: Math.max(MIN_OUTLINE_EXTENT, maxV - minV) };
+}
+
+/** Aspect ratio (width / height) of the outline; independent of where and how large it is drawn in the texture. */
+export function cutoutAspect(cutout: Pick<CutoutMesh, 'outline'>): number {
+  const b = outlineBounds(cutout);
+  return b.w / b.h;
+}
+
+/**
+ * Normalised cutout size: the OUTLINE bounding box (not the whole texture square) measures `width` x `height` metres
+ * (times the mesh Scale). A cutout therefore defines only the shape and aspect ratio of a leaf; how large it was drawn
+ * in the texture does not matter.
+ */
+export function normalizedMetric(cutout: CutoutMesh, width: number, height: number): CutoutMetric {
+  const s = Math.max(0.001, cutout.scale || 1);
+  const b = outlineBounds(cutout);
+  return { w: Math.max(1e-5, (width * s) / b.w), h: Math.max(1e-5, (height * s) / b.h) };
+}
+
+/** Metric of a placed card: normalised (outline box = width x height) or the whole texture square = width x height. */
+export function cardMetric(cutout: CutoutMesh, width: number, height: number, normalized: boolean): CutoutMetric {
+  return normalized ? normalizedMetric(cutout, width, height) : placedMetric(cutout, width, height);
+}
+
 /** Mesh-asset Transform > Flip as per-axis signs. 'None' and 'X Y Z' (the idle label) are identity. */
 export function flipSigns(flip: MeshFlipMode | undefined): V3 {
   if (!flip || flip === 'None' || flip === 'X Y Z') return [1, 1, 1];

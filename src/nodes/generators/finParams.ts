@@ -28,8 +28,9 @@ export function finParams(): ParamDef[] {
     seg.int('finSegmentsWidth', 'Width segments', 4, { min: 1, max: 32, softMax: 12, tooltip: 'Cells across the fin. The base ring has one more vertex, every one on the parent skin.' }),
     seg.int('finSegmentsLength', 'Length segments', 6, { min: 2, max: 64, softMax: 20, tooltip: 'Cells from the base to the tip; more cells give smoother curl and noise.' }),
 
-    o.enumOf('finStyle', 'Style', 'Perpendicular', ['Perpendicular', 'Along spine', 'Up'], { tooltip: 'Direction in which the fin leaves the surface plane: Perpendicular = around the parent, Along spine = along the parent, Up = towards the sky (shelf fungus).' }),
+    o.enumOf('finStyle', 'Style', 'Perpendicular', ['Perpendicular', 'Along spine', 'Up'], { tooltip: 'Direction in which the fin leaves the surface plane: Perpendicular = around the parent, Along spine = along the parent (aligned: the front face looks down), Up = towards the sky (shelf fungus).' }),
     o.float('finStartAngle', 'Start angle', 60, { min: 0, max: 180, unit: '°', variance: 0.2, tooltip: 'Angle between the surface and the fin at its base: 0 lies flat on the bark, 90 stands straight out.' }),
+    o.bool('finFlipNormals', 'Flip normals', false, { tooltip: 'Puts the front face on the other side. Along spine fins face down (away from the parent\'s growth direction) by default; the other styles face away from the parent surface.' }),
     o.float('finRoll', 'Roll', 0, { min: -180, max: 180, unit: '°', variance: 1, tooltip: 'Turns the fin around the surface normal at its attachment.' }),
 
     d.float('finFold', 'Fold', 0, { min: -180, max: 180, unit: '°', variance: 0.3, tooltip: 'Folds the two halves of the fin along its centre line; the fold grows from the base to the tip.' }),

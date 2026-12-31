@@ -22,7 +22,9 @@ export function leafPlacementParams(): ParamDef[] {
   const sp = section(TAB, 'Sensitivity → Parent');
   const fa = section(TAB, 'Final adjustments');
   return [
-    l.bool('leafUseActualSize', 'Use actual size', false, { tooltip: 'Ignore Size and use the mesh at the real size it was authored at (cards keep Width × Height).' }),
+    l.enumOf('leafSizeMode', 'Cutout size', 'Normalised', ['Normalised', 'Cutout real size', 'Texture square'], {
+      tooltip: 'Normalised: a cutout gives only the shape and aspect ratio; Height × Size is the leaf height and Width is an aspect multiplier (1 = the outline aspect), however large the outline was drawn. Cutout real size: ignores Size and uses the size the cutout was authored at. Texture square: the whole texture square is Width × Height (projects made before this option).',
+    }),
     l.float('leafSize', 'Size', 1, {
       min: 0.001,
       max: 20,
@@ -30,7 +32,7 @@ export function leafPlacementParams(): ParamDef[] {
       variance: 0.1,
       curve: true,
       tooltip: 'Scale of the leaf (the mesh is treated as a unit mesh of Width × Height). A curve varies it along the parent.',
-      visibleIf: { param: 'leafUseActualSize', value: false },
+      visibleIf: { param: 'leafSizeMode', op: 'ne', value: 'cutout-real-size' },
     }),
     l.float('leafSizeParent', '+% of parent', 0, {
       min: 0,
@@ -38,7 +40,7 @@ export function leafPlacementParams(): ParamDef[] {
       softMax: 100,
       unit: '%',
       tooltip: 'Adds this percentage of the parent branch length to Size, so leaves grow with their parent.',
-      visibleIf: { param: 'leafUseActualSize', value: false },
+      visibleIf: { param: 'leafSizeMode', op: 'ne', value: 'cutout-real-size' },
     }),
     l.bool('leafWeld', 'Weld', false, { tooltip: 'Place leaves on the skin of the parent tube instead of on its centre line.' }),
     l.bool('leafKeepFailedWelds', 'Keep failed welds', true, {
@@ -72,8 +74,11 @@ export function leafPlacementParams(): ParamDef[] {
   ];
 }
 
+/** How a cutout leaf is sized (Leaves > Cutout size). */
+export type LeafSizeMode = 'normalised' | 'cutout-real-size' | 'texture-square';
+
 export interface LeafPlacementConfig {
-  useActualSize: boolean;
+  sizeMode: LeafSizeMode;
   /** Fraction (0.1 = 10 %) of the parent size added to Size. */
   sizeParent: number;
   weld: boolean;
@@ -90,10 +95,26 @@ export interface LeafPlacementConfig {
 
 const unit = (v: number): number => Math.min(1, Math.max(0, v));
 
+/**
+ * Size mode of a leaf made before the Cutout size option (K10): the legacy "Use actual size" switch is the explicit
+ * Cutout real size mode, everything else sized by the texture square. The single definition shared by the reader and
+ * the node migration, so old projects evaluate identically.
+ */
+export function legacyLeafSizeMode(p: NodeParams): LeafSizeMode {
+  return getBool(p, 'leafUseActualSize', false) ? 'cutout-real-size' : 'texture-square';
+}
+
+/** Cutout size mode of a node; a node without the param predates K10 and keeps its legacy behaviour. */
+function readLeafSizeMode(p: NodeParams): LeafSizeMode {
+  const mode = getString(p, 'leafSizeMode', '');
+  if (mode === 'normalised' || mode === 'cutout-real-size' || mode === 'texture-square') return mode;
+  return legacyLeafSizeMode(p);
+}
+
 /** Read the Leaves tab from node params (every default is neutral: old projects keep their result). */
 export function readLeafPlacement(p: NodeParams): LeafPlacementConfig {
   return {
-    useActualSize: getBool(p, 'leafUseActualSize', false),
+    sizeMode: readLeafSizeMode(p),
     sizeParent: Math.max(0, getNumber(p, 'leafSizeParent', 0)) / 100,
     weld: getBool(p, 'leafWeld', false),
     keepFailedWelds: getBool(p, 'leafKeepFailedWelds', true),

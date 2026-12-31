@@ -35,12 +35,21 @@ export interface CutoutMeshRef {
   id: string;
 }
 
+/**
+ * Lighting model of a material: `foliage` adds sheen, wrapped diffuse and back-light, `standard` never does, `auto` picks
+ * foliage for cut-outs and materials with a Subsurface amount (what projects saved before this field did).
+ */
+export type ShadingModel = 'auto' | 'standard' | 'foliage';
+
 export interface MaterialDef {
   id: string;
   name: string;
   /** Cutout meshes owned by this material, in order: index 0 is the \"Primary\" mesh. Empty = unit-square placeholder. */
   meshes: CutoutMeshRef[];
+  /** Draws both faces (flips the normal on back faces). Does not change the shading model. */
   twoSided: boolean;
+  /** Absent in old projects = `auto`. */
+  shadingModel?: ShadingModel;
   /** Season response curve. */
   season?: Curve | null;
   /** Three tint variations + blend amount. */
@@ -197,6 +206,18 @@ export interface CutoutTessellationSettings {
   opacityMarginEnabled: boolean;
 }
 
+/** Record of the non-destructive tessellation currently applied to a cutout (a derived cache, never authoritative). */
+export interface CutoutTessellationState {
+  /** `settings.tessAmount` the derived vertices were built for. */
+  amount: number;
+  /** `settings.refineEdges` the derived vertices were built for. */
+  refine: number;
+  /** Style the derived vertices were built for. */
+  style: TessellationMode;
+  /** Number of derived vertices at the end of `interiorPoints` (0 = untessellated). */
+  derivedCount: number;
+}
+
 export interface MeshTransformSettings {
   orient: MeshOrientMode;
   flip: MeshFlipMode;
@@ -219,8 +240,18 @@ export interface CutoutMesh {
   materialId: string;
   /** Boundary polygon points in UV space (u in 0..1, v in 0..1 where v=0 is bottom/base, v=1 is top/tip). */
   outline: [number, number][];
-  /** Interior Steiner vertices in UV space (u, v). */
+  /**
+   * Interior vertices the user placed or moved, in UV space (u, v). Authoritative: Tess. amount / Refine edges never
+   * change them (see `materials/cutouts/tessellation.ts`).
+   */
+  userPoints: [number, number][];
+  /**
+   * Derived cache: `[...userPoints, ...tessellation vertices]` in UV space. Rebuilt by `rebuildCutoutLods`; edit
+   * `userPoints` instead of this list.
+   */
   interiorPoints: [number, number][];
+  /** What the derived tail of `interiorPoints` was built from (reproducible from `userPoints` + `settings`). */
+  tessellation: CutoutTessellationState;
   /** Base triangulation indices into `[...outline, ...interiorPoints]`. */
   indices: number[];
   /** Precomputed High / Med / Low LOD variants. */

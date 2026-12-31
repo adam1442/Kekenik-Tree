@@ -1,5 +1,6 @@
 import { VIEW_MODES, type AppState, type DocumentInfo, type ViewMode } from '@/contracts/app';
 import { Store } from '@/core/store';
+import { DEFAULT_UV_VIEW } from '@/viewport/uvViewColors';
 import { loadJSON, saveJSON, STORAGE_KEYS } from './settings';
 
 
@@ -8,6 +9,7 @@ type ViewPrefs = Pick<
   | 'viewMode'
   | 'showGrid'
   | 'showAxes'
+  | 'gizmoSpace'
   | 'showStats'
   | 'showGround'
   | 'showHuman'
@@ -25,6 +27,7 @@ const DEFAULT_VIEW: ViewPrefs = {
   viewMode: 'shaded',
   showGrid: true,
   showAxes: true,
+  gizmoSpace: 'local',
   showStats: true,
   showGround: true,
   showHuman: true,
@@ -47,6 +50,7 @@ function loadViewPrefs(): ViewPrefs {
     viewMode: VIEW_MODES.includes(r.viewMode as ViewMode) ? (r.viewMode as ViewMode) : DEFAULT_VIEW.viewMode,
     showGrid: bool('showGrid', true),
     showAxes: bool('showAxes', true),
+    gizmoSpace: r.gizmoSpace === 'world' ? 'world' : 'local',
     showStats: bool('showStats', true),
     showGround: bool('showGround', true),
     showHuman: bool('showHuman', true),
@@ -73,9 +77,11 @@ export function createAppStore(): Store<AppState> {
     activeDocumentId: 'doc-1',
     selection: [],
     selectionLabel: '',
+    uvView: DEFAULT_UV_VIEW,
     ...loadViewPrefs(),
-    stats: { triangles: 0, vertices: 0, fps: 0, generationMs: 0, drawMs: 0, cameraDistance: 0 },
+    stats: { triangles: 0, vertices: 0, fps: 0, generationMs: 0, runDetail: '', drawMs: 0, cameraDistance: 0 },
     message: '',
+    messageAction: null,
     evaluating: false,
     evaluationProgress: 0,
     evaluationPreview: false,
@@ -91,6 +97,7 @@ export function createAppStore(): Store<AppState> {
       'viewMode',
       'showGrid',
       'showAxes',
+      'gizmoSpace',
       'showStats',
       'showGround',
       'showHuman',

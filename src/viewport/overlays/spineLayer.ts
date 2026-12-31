@@ -3,7 +3,7 @@ import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import type { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import type { Skeleton } from '@/contracts/skeleton';
-import { FLAG_HIDDEN, type InstanceTable } from '@/instances/types';
+import { FLAGS_INACTIVE, type InstanceTable } from '@/instances/types';
 import { createThickMaterial } from '../thickLines';
 
 export const SPINE_YELLOW = 0xffe21a;
@@ -85,7 +85,7 @@ export class SpineLayer {
       const { skeleton: sk, table } = it;
       for (let bi = 0; bi < sk.branches.length; bi++) {
         const row = table ? (table.branchToInstance[bi] ?? -1) : -1;
-        if (table && row >= 0 && ((table.flags[row] as number) & FLAG_HIDDEN) !== 0) continue;
+        if (table && row >= 0 && ((table.flags[row] as number) & FLAGS_INACTIVE) !== 0) continue;
         const isSel = row >= 0 && it.selectedRows.has(row);
         const isHover = row >= 0 && row === it.hoverRow;
         if (it.scope === 'instances' && !isSel && !isHover) continue;

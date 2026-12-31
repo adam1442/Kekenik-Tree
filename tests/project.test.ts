@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { UndoStack } from '@/app/commands/undoStack';
 import type { AppEvents } from '@/app/context';
 import { GraphSession } from '@/app/graphSession';
@@ -21,7 +21,8 @@ import { copySubgraph } from '@/graph/model/clipboard';
 import { GraphModel } from '@/graph/model/graphModel';
 import { getNodeDef, registerDiscoveredNodes, registerNode, unregisterNode } from '@/graph/registry';
 
-beforeAll(() => registerDiscoveredNodes());
+// Registered at module scope: `createProjectFile` below runs during collection and must record the real node versions.
+registerDiscoveredNodes();
 
 const sceneHash = async (graph: ReturnType<typeof starterGraph>, seed: number): Promise<string[]> => {
   const m = new GraphModel();

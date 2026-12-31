@@ -3,11 +3,12 @@ import type { NodeContext, NodeInputs, NodeOutputs } from '@/contracts/nodes';
 import { getBool, getNumber, type NodeParams } from '@/contracts/params';
 import { emptySkeleton, type Skeleton } from '@/contracts/skeleton';
 import { clamp, deg2rad } from '@/core/math';
-import { sampleVariance } from '@/graph/engine/seeds';
+import { atSite, sampleVariance } from '@/graph/engine/seeds';
 import { alignedNormal, randomUpRoll, startAngleFromDegrees, unifiedStartRoll } from '@/generators/spine';
 import { InstanceScope, type InstanceHandle } from '@/instances/scope';
-import { emitStructureOutput, extractParentSkeleton, extractParentTable, isGeneratorActive, MAX_BRANCHES_PER_NODE } from './common';
+import { emitStructureOutput, extractParentSkeleton, extractParentSkin, extractParentTable, isGeneratorActive, MAX_BRANCHES_PER_NODE } from './common';
 import { createInstanceConfigResolver } from './instanceSupport';
+import { tiltContinuation } from './pieceSupport';
 import { generateChildPlacements } from './distribution';
 import { createGenerationEnv, sampledSink } from './generationEnv';
 import {
@@ -41,7 +42,8 @@ import {
   SPLIT_SHAPE_ATTRS,
   SPLIT_SMOOTH_OUTER_ATTR,
 } from '@/generators/split';
-import { createWeldLevel, readWeldConfig, WELD_ATTR, WELD_SELF_ATTR, weldChild } from './weldApply';
+import { createWeldLevel, readWeldConfig, reportWeldFailures, WELD_ATTR, WELD_SELF_ATTR, weldChild } from './weldApply';
+import type { ParentSkin } from '@/generators/weld';
 import { createFusedParents, endRingSides } from './fusedParent';
 
 function evalParentCurve(params: NodeParams, id: string, u: number, fallback = 1): number {
@@ -59,6 +61,7 @@ function growOneLevel(
   maxTotalRemaining: number,
   scope: InstanceScope,
   cfgFor: (h: InstanceHandle) => CompiledSpineConfig,
+  skin: ParentSkin | undefined,
 ): Skeleton {
   if (parentSk.count === 0 || parentSk.branches.length === 0 || maxTotalRemaining <= 0) {
     return emptySkeleton();
@@ -72,7 +75,7 @@ function growOneLevel(
   const builder = new StructureSkeletonBuilder(Math.min(65536, Math.max(512, parentSk.branches.length * 32)));
   const notes = newSpineNotes();
   const env = createGenerationEnv(ctx, params, parentSk);
-  const weldLevel = createWeldLevel(readWeldConfig(params), parentSk, levelIndex > 0);
+  const weldLevel = createWeldLevel(readWeldConfig(params), parentSk, levelIndex > 0, skin);
   // A split is one logical spine: ordinary children use the parent's true tube only, the fused halves are open ends for Extend parent
   const fused = createFusedParents(parentSk);
   let written = 0;
@@ -109,8 +112,8 @@ function growOneLevel(
       const pairMode = pl.isExtension && usesVirtualSplit(extensionCount) && pl.u >= 0.5;
       // The second extension of a virtual split is the other half of the first one's fork
       if (pairMode && extIndex > 0) continue;
-      const childRng = branchRng.fork(`ch:${pl.slotIndex}`);
-      const inst = scope.spawn({ parentBranch: pb.id, index: pl.slotIndex, level: levelIndex, baseU: pl.u }, builder);
+      const childRng = atSite(branchRng.fork(`ch:${pl.slotIndex}`), pl.u, pb.id, ctx.seed);
+      const inst = scope.spawn({ parentBranch: pb.id, index: pl.slotIndex, level: levelIndex, baseU: pl.u, extension: pl.isExtension }, builder);
       if (inst.pruned) continue;
       const icfg = cfgFor(inst);
       const u = pl.isExtension ? pl.u : clamp(pl.u + inst.positionOffset, 0, 1);
@@ -132,7 +135,7 @@ function growOneLevel(
       const start = buildChildInitialFrame(
         { tangent: sample.tangent, normal: sample.normal, binormal: sample.binormal },
         {
-          azimuthRad: pl.azimuthRad + inst.rotationOffsetRad,
+          azimuthRad: pl.azimuthRad + (pl.isExtension ? 0 : inst.rotationOffsetRad),
           spreadRad: startAngleFromDegrees(spreadDeg),
           startRollRad: deg2rad(startRollDeg),
           pitchRad: deg2rad(pitchDeg),
@@ -149,7 +152,8 @@ function growOneLevel(
         const bottom = u < 0.5;
         const t: Vec3 = bottom ? [-sample.tangent[0], -sample.tangent[1], -sample.tangent[2]] : sample.tangent;
         const n = orthonormalNormal(t, sample.normal);
-        frame = { tangent: t, normal: n, binormal: v3Norm(v3Cross(t, n), [0, 1, 0]) };
+        // A continuation has no azimuth around its parent: the rotation edit tilts its start direction
+        frame = tiltContinuation({ tangent: t, normal: n, binormal: v3Norm(v3Cross(t, n), [0, 1, 0]) }, inst.rotationOffsetRad);
       }
 
       let origin: Vec3 = sample.position;
@@ -204,6 +208,7 @@ function growOneLevel(
           parentLengthSegments: Math.max(0, pb.count - 1),
           parentRadialSegments: endRingSides(parentSk.attributes.get('radialSides')?.[pb.start] ?? 0, isHalf),
           notes,
+          pieces: { scope, owner: inst },
         },
         childRng,
         builder,
@@ -218,6 +223,7 @@ function growOneLevel(
   }
 
   reportSpineNotes(ctx.logger, notes);
+  reportWeldFailures(weldLevel, ctx.logger);
   return builder.build();
 }
 
@@ -330,7 +336,7 @@ export function evaluateBranch(ctx: NodeContext, inputs: NodeInputs, params: Nod
   let remaining = MAX_BRANCHES_PER_NODE;
 
   for (let lvl = 0; lvl < subGenerations && remaining > 0; lvl++) {
-    const sk = growOneLevel(currentParent, cfg, params, ctx, lvl, maxGeneration, remaining, scope, cfgFor);
+    const sk = growOneLevel(currentParent, cfg, params, ctx, lvl, maxGeneration, remaining, scope, cfgFor, extractParentSkin(inputs));
     if (sk.branches.length === 0) break;
     levels.push(sk);
     remaining -= sk.branches.length;

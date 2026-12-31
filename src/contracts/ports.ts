@@ -1,6 +1,7 @@
 import type { ForceDef, MaterialDef, TextureRef, WindSettings } from './material';
 import type { MeshData } from './mesh';
 import type { InstanceTable } from '@/instances/types';
+import type { ParentSkin } from '@/generators/weld/parentSkin';
 import type { Skeleton } from './skeleton';
 import type { AttachmentSet } from './attachment';
 import type { LeafLightingSettings } from './lighting';
@@ -80,6 +81,8 @@ export interface StructureData {
   kind?: string;
   /** Material id of the generator that produced `skeleton` (what children with an `Inherited` material use). */
   materialId?: string;
+  /** Final mesh of the tube generator that produced `skeleton` (+ shared BVH): children weld onto it with ray casts. */
+  skin?: ParentSkin;
 }
 
 /** Tagged payload travelling along edges during evaluation. */

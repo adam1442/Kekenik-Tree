@@ -1,4 +1,5 @@
 import { ATTACH_VERSION, ensureCutoutAttachmentData } from '@/materials/cutouts/frame';
+import { migrateCutoutTessellation } from '@/materials/cutouts/tessellation';
 import { reconcileMaterialMeshes } from '@/materials/meshSelection';
 import type {
   CutoutMesh,
@@ -13,6 +14,9 @@ import { defaultWindSettings } from '@/contracts/material';
 import type { NodeParams } from '@/contracts/params';
 import { migrateProject, PROJECT_VERSION, type AssetEntry, type GraphJSON, type ProjectFile, type ProjectSettings } from '@/contracts/project';
 import { migrateNodeParams, nodeVersion } from '@/graph/registry';
+import { migrateNodeOverrides } from './overridesMigration';
+import { migrateParamVariance } from './varianceMigration';
+import { migrateWeldRays } from './weldRayMigration';
 import { removeRetiredNodes } from './retiredNodes';
 
 export const FILE_EXTENSION = '.ktree';
@@ -82,7 +86,7 @@ export function migrateGraphNodes(graphIn: GraphJSON, nodeVersions: Record<strin
     ...graph,
     nodes: graph.nodes.map((n) => {
       const from = nodeVersions?.[n.type] ?? 1;
-      const params: NodeParams = migrateNodeParams(n.type, n.params, from);
+      const params: NodeParams = migrateNodeOverrides(migrateWeldRays(migrateParamVariance(migrateNodeParams(n.type, n.params, from))));
       return params === n.params ? n : { ...n, params };
     }),
   };
@@ -125,9 +129,13 @@ export function parseProject(raw: unknown): ProjectFile {
   };
 }
 
-/** Fill axis / anchor data of cutouts saved before attachment frames existed (never throws). */
+/**
+ * Fill axis / anchor data of cutouts saved before attachment frames existed and `userPoints` / `tessellation` of cutouts
+ * saved before non-destructive tessellation (their stored interior points become user points). Never throws.
+ */
 function migrateCutout(c: CutoutMesh): CutoutMesh {
   try {
+    if (c) migrateCutoutTessellation(c);
     if (c && c.attachVersion !== ATTACH_VERSION) ensureCutoutAttachmentData(c);
   } catch {
     /* keep the cutout as stored; generators fall back to the default axis */

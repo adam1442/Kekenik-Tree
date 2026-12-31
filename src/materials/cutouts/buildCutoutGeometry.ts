@@ -11,7 +11,7 @@ import { emptyMeshData, type MeshData } from '@/contracts/mesh';
 import { windPhase1OfTuple, type WindTuple } from '@/geometry/windAttributes';
 import { cross, dot, len, norm, perpendicular, sub, type V3 } from '@/geometry/math3';
 import { cardPointAt, type CardPose } from '@/geometry/cardPose';
-import { buildCutoutFrame, cardPoseFor, flipSigns, uvToLocal, type CutoutMetric } from './frame';
+import { buildCutoutFrame, cardMetric, cardPoseFor, flipSigns, uvToLocal, type CutoutMetric } from './frame';
 import { rebuildCutoutLods } from './lod';
 import { pointToSegment, type Point2 } from './triangulate';
 
@@ -68,6 +68,8 @@ export interface BuildCutoutGeometryOptions {
   applyPanelTransform?: boolean;
   /** Metres per UV unit; overrides length/width/mesh scale (the placed length/width are already node sizes). */
   metric?: CutoutMetric;
+  /** `length` x `width` are the size of the outline bounding box (cutout = shape + aspect only), see `normalizedMetric`. */
+  normalized?: boolean;
 }
 
 export function resolveLodLevel(lod: number | LodLevel): LodLevel {
@@ -193,11 +195,9 @@ export function buildCutoutGeometry(
 
   const applyPanel = opts.applyPanelTransform ?? (opts.origin === undefined);
   // UV unit square -> metres. Placed cards: node width/height x mesh Scale; standalone: bounds x mesh Scale.
-  const meshScale = Math.max(0.001, cutout.scale || 1);
-  const metric: CutoutMetric = opts.metric ?? {
-    w: Math.max(1e-5, (opts.width ?? (cutout.boundsMeters?.[0] || 1)) * meshScale),
-    h: Math.max(1e-5, (opts.length ?? (cutout.boundsMeters?.[1] || 1)) * meshScale),
-  };
+  const metric: CutoutMetric =
+    opts.metric ??
+    cardMetric(cutout, opts.width ?? (cutout.boundsMeters?.[0] || 1), opts.length ?? (cutout.boundsMeters?.[1] || 1), opts.normalized === true);
   const frame = buildCutoutFrame(cutout, metric);
   const length = frame.length;
   const pose: CardPose = cardPoseFor(frame, { origin, axis, side }, { bend: opts.bend, twist: opts.twist, fold: opts.fold, curl: opts.curl });

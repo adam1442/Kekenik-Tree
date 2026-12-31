@@ -31,6 +31,11 @@ export interface WeldSettings {
   aspect?: number;
   /** Section radius multiplier at a ring angle and arc length (ridges, lobes...). */
   section?: (angle: number, s: number) => number;
+  /**
+   * Relax scale 0..1 (measured surfaces only): how much the rings above the skin follow a smoothed version of the per-column
+   * skin crossings instead of the raw ones, so a rough parent does not make the weld zig-zag. Ring 0 always stays on the skin.
+   */
+  relax?: number;
   /** Only decide success / failure (no vertices). */
   analyzeOnly?: boolean;
 }
@@ -72,6 +77,20 @@ const SKIN_TOLERANCE = 1e-7;
 const EMPTY = new Float32Array(0);
 
 const smoothstep = (f: number): number => f * f * (3 - 2 * f);
+/** Passes of the circular [1 2 1] filter that smooths the skin crossings of the columns. */
+const RELAX_PASSES = 3;
+
+/** Circular [1 2 1] / 4 smoothing of the per-column values, `RELAX_PASSES` times (does not change the mean). */
+function relaxColumns(values: Float64Array): Float64Array {
+  const n = values.length;
+  let cur = values;
+  for (let pass = 0; pass < RELAX_PASSES; pass++) {
+    const next = new Float64Array(n);
+    for (let j = 0; j < n; j++) next[j] = 0.25 * ((cur[(j + n - 1) % n] as number) + 2 * (cur[j] as number) + (cur[(j + 1) % n] as number));
+    cur = next;
+  }
+  return cur;
+}
 
 /** Rings of the weld part for a Weld scalar. */
 export function weldRingCount(weldScalar: number): number {
@@ -334,6 +353,8 @@ export function solveWeld(path: ChildPath, surface: ParentSurface, st: WeldSetti
   if (st.analyzeOnly) return { ...failed('degenerate', V), ok: true, failure: null, sStart: sMin, sEnd };
 
   // --- rings 0..segments: blend from the skin loop to the plain child circle
+  const relax = surface.measured ? Math.min(1, Math.max(0, st.relax ?? 0)) : 0;
+  const relaxed = relax > 0 ? relaxColumns(sj) : sj;
   const rings = segments + 1;
   const positions = new Float32Array(rings * V * 3);
   const dirs = new Float32Array(rings * V * 3);
@@ -347,7 +368,8 @@ export function solveWeld(path: ChildPath, surface: ParentSurface, st: WeldSetti
     blend[i] = fall;
     let sum = 0;
     for (let j = 0; j < V; j++) {
-      const s0 = sj[j] as number;
+      // Ring 0 is the exact crossing; the following rings move to the smoothed one (ramp over the first half of the weld).
+      const s0 = (sj[j] as number) + relax * smoothstep(Math.min(1, 2 * f)) * ((relaxed[j] as number) - (sj[j] as number));
       const s = s0 + f * (sEnd - s0);
       const m = 1 + ((mult0[j] as number) - 1) * fall;
       column(j, s, m);

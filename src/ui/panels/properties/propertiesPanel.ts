@@ -1,6 +1,8 @@
 import { getMaterialLibrary } from '@/materials/library';
 import { getApp } from '@/app/context';
 import { batch } from '@/app/commands/batch';
+import { EDIT_MODE_FEATURES } from '@/app/editModes';
+import { clearEditsAfterRandomize } from '@/app/nodeEdits';
 import { SetParamCommand } from '@/app/commands/graphCommands';
 import {
   defaultParamState,
@@ -111,7 +113,7 @@ export function createPropertiesPanel(host: HTMLElement): PanelInstance {
       b.title = titles[idx] ?? '';
       b.addEventListener('click', () => {
         if (isLeafLike) return;
-        if (idx === 2) {
+        if (idx === 2 && !EDIT_MODE_FEATURES.freehandEnabled) {
           app.notify('Freehand mode is not available yet.');
           return;
         }
@@ -299,28 +301,40 @@ export function createPropertiesPanel(host: HTMLElement): PanelInstance {
       .map((n) => (view && view.nodeId === n.id ? view.effective(n) : n));
   };
 
+  /** Row states of `def` across the selection: one per node, or one per selected instance (offsets) in Node mode. */
+  const statesOf = (def: ParamDef, nodes: readonly GraphNode[]): ParamState[] => {
+    const view = nm();
+    const first = nodes[0];
+    if (view && first) return view.states(def, first);
+    return nodes.map((n) => n.params[def.id] ?? defaultParamState(def));
+  };
+
   /** Writes a param edit: to the selected instances in Node mode, to the node(s) otherwise. */
   const applyParams = (ids: readonly string[], def: ParamDef, patch: Partial<ParamState>, merge: boolean): void => {
     const view = nm();
     if (view) view.apply(def, patch, merge);
-    else applyParamToSelectedNodes(app, ids, def, patch, merge);
+    else {
+      applyParamToSelectedNodes(app, ids, def, patch, merge);
+      if (def.kind === 'seed' && !merge) clearEditsAfterRandomize(app, ids);
+    }
   };
 
   const renderNodeBar = (): void => {
     const s = app.store.get();
     const nodes = app.graph.getSelection();
     nodeBar.hidden = s.editMode !== 'node' || nodes.length !== 1;
-    if (nodeBar.hidden) return;
     const view = nm();
+    host.classList.toggle('kt-offset-mode', view !== null);
+    if (nodeBar.hidden) return;
     const nodeId = nodes[0] as string;
     nodeBar.replaceChildren();
     if (!view) {
       nodeBar.append(h('span', '', 'Node mode: click a branch in the viewport to edit only that instance. Edits below change the whole generator.'));
     } else {
       const badge = h('span', 'kt-prop-inst-badge', view.refs.length === 1 ? `Instance #${(view.refs[0]?.key ?? 0).toString(16).slice(-5)}` : `${view.refs.length} instances`);
-      const clear = h('button', '', 'Clear all overrides');
+      const clear = h('button', '', 'Reset node');
       clear.type = 'button';
-      clear.title = 'Remove every override of the selected instances';
+      clear.title = 'Remove every edit of the selected nodes (they return to the generator result)';
       clear.addEventListener('click', () => view.clearAll());
       const only = h('button', onlyOverridden ? 'active' : '', 'Show only overridden');
       only.type = 'button';
@@ -347,6 +361,13 @@ export function createPropertiesPanel(host: HTMLElement): PanelInstance {
         copy.addEventListener('click', () => overrideEditor.copyOverrides(primary, view.refs));
         nodeBar.append(copy);
       }
+    }
+    if (overrideEditor.list(nodeId).length > 0) {
+      const all = h('button', '', 'Clear Node Edits');
+      all.type = 'button';
+      all.title = 'Remove the edits of every node of this generator, including deleted and hidden nodes';
+      all.addEventListener('click', () => overrideEditor.clear(nodeId));
+      nodeBar.append(all);
     }
     // Pruned instances (no longer selectable) and orphans (instances that vanished) are listed, never silently applied.
     const table = overrideEditor.table(nodeId);
@@ -501,8 +522,7 @@ export function createPropertiesPanel(host: HTMLElement): PanelInstance {
           }
 
           if (!isEditingParam) {
-            const states = nodes.map((n) => n.params[entry.def.id] ?? defaultParamState(entry.def));
-            const mixedInfo = computeMixedParamState(entry.def, states);
+            const mixedInfo = computeMixedParamState(entry.def, statesOf(entry.def, nodes));
             let pairedRep: ParamState | undefined;
             let pairedMixed = false;
             if (entry.pairedEnableDef) {
@@ -557,7 +577,8 @@ export function createPropertiesPanel(host: HTMLElement): PanelInstance {
 
     // Case 2: `output.tree` root node selected -> show its params + Project & Viewport tabs
     const isSingleTreeRoot = nodes.length === 1 && (nodes[0] as GraphNode).type === 'output.tree';
-    const sharedDefs = resolveSharedParams(nodes);
+    const view = nm();
+    const sharedDefs = view ? resolveSharedParams(nodes).map(view.displayDef) : resolveSharedParams(nodes);
     const sameType = nodes.every((n) => n.type === (nodes[0] as GraphNode).type);
     const tabSpecs = getInspectorTabSpecs(sameType ? (nodes[0] as GraphNode).type : null, sharedDefs);
     const tabs: InspectorTab[] = isSingleTreeRoot
@@ -667,8 +688,7 @@ export function createPropertiesPanel(host: HTMLElement): PanelInstance {
             const mountedEntries: MountedEntry[] = [];
             for (const entry of blk.entries) {
               const { def, pairedEnableDef } = entry;
-              const states = nodes.map((n) => n.params[def.id] ?? defaultParamState(def));
-              const mixedInfo = computeMixedParamState(def, states);
+              const mixedInfo = computeMixedParamState(def, statesOf(def, nodes));
 
               let pairedOpt: Parameters<typeof mountParamRow>[1]['pairedEnable'];
               if (pairedEnableDef) {

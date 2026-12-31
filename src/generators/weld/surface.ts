@@ -1,11 +1,14 @@
+import { createPolylineHit, nearestOnPolyline } from './polyline';
+
 /**
  * Parent skin used by the weld solver. A surface only answers three questions about the parent tube: is a point inside it
  * (signed distance), which way does the skin face there (normal) and is the nearest skin point an end cap of the parent.
  *
- * Two implementations share the interface:
+ * Three implementations share the interface:
  * - `coneSurface`   procedural: an infinite cone around the parent axis at the attachment (position, tangent, radius, taper).
- * - `tubeSurface`   ray cast: the union of the parent's frusta (the exact tube the parent mesh is built from), so curved parents
- *                   and end caps are handled; slower and it can fail where the procedural cone cannot.
+ * - `tubeSurface`   ray cast: the union of the parent's frusta (the undisplaced tube the parent mesh is built from), so curved
+ *                   parents and end caps are handled; slower and it can fail where the procedural cone cannot.
+ * - `bvhSurface`    measured (`bvhSurface.ts`): the parent's final triangle mesh, displacement included.
  */
 export interface ParentSurface {
   /** Radius of the parent skin at the attachment (already scaled for the polygonal sag). */
@@ -18,6 +21,8 @@ export interface ParentSurface {
   normal(x: number, y: number, z: number, out: Float32Array, offset: number): void;
   /** True when the point is nearest to an end cap of the parent instead of its side. */
   nearEnd(x: number, y: number, z: number): boolean;
+  /** True when the surface is measured on the parent's final mesh (it then already contains squash and displacement). */
+  readonly measured?: boolean;
 }
 
 export interface ConeSurfaceInput {
@@ -42,7 +47,8 @@ export function sagScale(parentSides: number): number {
 
 const EPS = 1e-12;
 
-function writeUnit(out: Float32Array, o: number, x: number, y: number, z: number, fx: number, fy: number, fz: number): void {
+/** Writes the unit vector of (x, y, z) to `out[o..o + 2]`, or the fallback direction when it has no length. */
+export function writeUnit(out: Float32Array, o: number, x: number, y: number, z: number, fx: number, fy: number, fz: number): void {
   const l = Math.hypot(x, y, z);
   if (l < EPS) {
     out[o] = fx;
@@ -196,41 +202,18 @@ export function coneFromPolyline(
   const segs = count - 1;
   const lo = window > 0 ? Math.max(0, hint - window) : 0;
   const hi = window > 0 ? Math.min(segs, hint + window) : segs;
-  let bestD = Infinity;
-  let bk = -1;
-  let bt = 0;
-  for (let k = lo; k < hi; k++) {
-    const ax = positions[k * 3] as number;
-    const ay = positions[k * 3 + 1] as number;
-    const az = positions[k * 3 + 2] as number;
-    const dx = (positions[(k + 1) * 3] as number) - ax;
-    const dy = (positions[(k + 1) * 3 + 1] as number) - ay;
-    const dz = (positions[(k + 1) * 3 + 2] as number) - az;
-    const l2 = dx * dx + dy * dy + dz * dz;
-    const raw = l2 > EPS ? ((base[0] - ax) * dx + (base[1] - ay) * dy + (base[2] - az) * dz) / l2 : 0;
-    const t = raw < 0 ? 0 : raw > 1 ? 1 : raw;
-    const d = Math.hypot(base[0] - ax - dx * t, base[1] - ay - dy * t, base[2] - az - dz * t);
-    if (d < bestD) {
-      bestD = d;
-      bk = k;
-      bt = t;
-    }
-  }
-  if (bk < 0) return null;
-  const ax = positions[bk * 3] as number;
-  const ay = positions[bk * 3 + 1] as number;
-  const az = positions[bk * 3 + 2] as number;
-  const dx = (positions[(bk + 1) * 3] as number) - ax;
-  const dy = (positions[(bk + 1) * 3 + 1] as number) - ay;
-  const dz = (positions[(bk + 1) * 3 + 2] as number) - az;
-  const l = Math.hypot(dx, dy, dz);
-  if (l < EPS) return null;
-  const r0 = radii[bk] as number;
-  const r1 = radii[bk + 1] as number;
+  const hit = createPolylineHit();
+  if (!nearestOnPolyline(positions, radii, lo, hi, base[0], base[1], base[2], hit)) return null;
+  const k = hit.segment;
+  const l = Math.hypot(
+    (positions[(k + 1) * 3] as number) - (positions[k * 3] as number),
+    (positions[(k + 1) * 3 + 1] as number) - (positions[k * 3 + 1] as number),
+    (positions[(k + 1) * 3 + 2] as number) - (positions[k * 3 + 2] as number),
+  );
   return coneSurface({
-    position: [ax + dx * bt, ay + dy * bt, az + dz * bt],
-    tangent: [dx / l, dy / l, dz / l],
-    radius: (r0 + (r1 - r0) * bt) * radiusScale,
-    slope: ((r1 - r0) / l) * radiusScale,
+    position: [hit.x, hit.y, hit.z],
+    tangent: [hit.tx, hit.ty, hit.tz],
+    radius: hit.radius * radiusScale,
+    slope: (((radii[k + 1] as number) - (radii[k] as number)) / l) * radiusScale,
   });
 }

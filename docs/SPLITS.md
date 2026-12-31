@@ -190,6 +190,22 @@ watertight and keeps two open ends (one `fat`, one `skinny`) for Extend parent.
 Dominance, Lateral chance and Included bark have variance (own forked streams `var:dominance`, `var:lateralChance`, `var:includedBark`).
 Down bias still applies after the angles, so a half never points higher than its parent. The virtual split (Extend parent Count 2) is always a plain Y.
 
+## Crotch continuity (K04)
+
+* The two lobe circles of every ring always cross (`crossingLobeRadii`, `crotchMesh.ts`): their radius difference is limited to 30 % of their
+  centre distance (more where the final radii need it), the mean radius is kept and the open ends keep their exact radii. Without it, a
+  fork with unequal halves (Balance, Expand, Dominance, Lateral) had nested circles in the first rings, the pinch vertices jumped to the
+  far side of the smaller circle and the strip folded.
+* `tests/splitSweep.test.ts` sweeps every Skin > Splits parameter (11 steps, plus seeded random combinations) and asserts no NaN, ring twist
+  < 25 deg, total twist change < 45 deg, no fold above 120 deg, no self-intersection and a bounded surface step. The QA report has a
+  "Crotch twist" section (`src/qa/crotchTwist.ts`).
+* Known limits: Side 1 / 2 above about 64 deg and Down bias above about 0.2 bend a half back onto its own tube (the path, not the rings, folds);
+  going from the neutral shape to any Split shape value changes the ring count and the separation law by design.
+
+## Displacement density on split sections (K05)
+
+The tube, the crotch and the halves share ONE spacing rule. With Auto-subdivide on, the tube gets `ceil(length / maxSegmentLength)` rings; the crotch now gets `ceil(longest lobe path / maxSegmentLength)` rings (never fewer than the spine planner made) by resampling both lobe paths (Catmull-Rom in the ring index, ends exact, so the `splitRingParam` law is kept). `maxSegmentLength`, `displaceMaxRings` and the per-branch `displaceMaxVertices` are the same options the plain tube reads (`generators/split/displaceRings.ts`, `planSplitRings`). The vertex cap is shared: when tube + crotch would exceed it, both shrink by the same factor, the crotch never below the planner's rings and the tube pays for the rest. The columns are the parent's sides, so the halves (N / 2 each) and the extension that continues them keep the density of the tube. Without displacement, or with Auto-subdivide off, nothing changes (byte-identical). Measured median edge (bark depth 0.2, Scale 0.08 / Noise and Material at Detail size 0.03): crotch / tube 0.91 / 0.98 / 0.98 (was 2.88 / 3.88 / 3.87). `tests/splitDisplace.test.ts`.
+
 ## Quality checks
 
 `meshQuality` (`src/geometry/meshQuality.ts`) is the QA report used by the tests: boundary and non-manifold edges, degenerate triangles,

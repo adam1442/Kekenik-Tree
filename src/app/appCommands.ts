@@ -1,4 +1,5 @@
 import { VIEW_MODES, VIEW_MODE_LABELS, type ViewMode } from '@/contracts/app';
+import { hasActiveVariance } from '@/contracts/params';
 import { h } from '@/ui/components/dom';
 import { showInfoDialog, showPromptDialog } from '@/ui/components/dialogs';
 import type { MenuItem } from '@/ui/components/menu';
@@ -10,6 +11,7 @@ import type { AppContext } from './context';
 import { deleteNamedLayout, listSavedLayouts, loadNamedLayout, saveNamedLayout } from './layoutStore';
 import { resetLightmap } from './lightmapControl';
 import { registerGraphCommands } from './graphAppCommands';
+import { randomizeWithClear, registerNodeEditCommands } from './nodeEdits';
 import { registerExportCommands } from '@/export/install';
 import { registerProjectCommands } from './project/projectCommands';
 import { showShortcutSheet, showWelcome, startTour } from '@/ui/onboarding/onboarding';
@@ -42,6 +44,7 @@ export function registerAppCommands(app: AppContext): void {
   add({ id: 'edit.undo', label: 'Undo', shortcut: 'Mod+Z', run: () => app.undo.undo(), enabled: () => store.get().canUndo });
   add({ id: 'edit.redo', label: 'Redo', shortcut: 'Mod+Shift+Z', extraShortcuts: ['Mod+Y'], run: () => app.undo.redo(), enabled: () => store.get().canRedo });
   registerGraphCommands(app);
+  registerNodeEditCommands(app);
 
   add({ id: 'view.frame', label: 'Frame Selection', shortcut: 'F', run: () => app.viewport?.frame() });
   add({ id: 'view.frameSelection', label: 'Zoom to Selection', shortcut: 'Shift+F', run: () => app.viewport?.frameNodes(store.get().selection) });
@@ -114,8 +117,13 @@ export function registerAppCommands(app: AppContext): void {
       const newSeed = Math.floor(Math.random() * 1_000_000);
       const setSeed = (seed: number): void =>
         store.set((s) => ({ documents: s.documents.map((d) => (d.id === doc.id ? { ...d, seed } : d)) }));
-      app.undo.execute({ label: 'Randomize', do: () => setSeed(newSeed), undo: () => setSeed(oldSeed) });
-      app.notify(`Seed ${newSeed}`);
+      const cleared = randomizeWithClear(app, { label: 'Randomize', do: () => setSeed(newSeed), undo: () => setSeed(oldSeed) });
+      if (cleared > 0) {
+        app.notify(`Seed ${newSeed} - cleared ${cleared} node edit${cleared === 1 ? '' : 's'}.`, { label: 'Undo', run: () => app.undo.undo() });
+        return;
+      }
+      const hasVariance = app.graph.model.nodes().some((n) => hasActiveVariance(n.params));
+      app.notify(hasVariance ? `Seed ${newSeed}` : `Seed ${newSeed} - Add variance first (the "+/-" button) so the new seed changes the tree.`);
     },
   });
   add({ id: 'tree.regenerate', label: 'Regenerate', shortcut: 'Shift+G', run: () => app.events.emit('tree:regenerate', undefined) });

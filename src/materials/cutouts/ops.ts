@@ -3,20 +3,19 @@ import type {
   CutoutMesh,
   CutoutPaintLayers,
   CutoutTessellationSettings,
+  CutoutTessellationState,
   MeshTransformSettings,
   MeshWindDirectionSettings,
   UVAreaDef,
 } from '@/contracts/material';
 import type { RGBA } from '@/contracts/params';
 import { uid } from '@/core/id';
-import { defaultAxisFor, sortAnchorsByAxisT } from './frame';
+import { defaultAxisFor, outlineBounds, sortAnchorsByAxisT } from './frame';
 import { rebuildCutoutLods } from './lod';
 import {
   ensureCCW,
-  generateTessellationPoints,
   pointInPolygon,
   pointToSegment,
-  samplePolyline,
   segmentsProperlyIntersect,
   type Point2,
 } from './triangulate';
@@ -32,6 +31,11 @@ export function defaultTessellationSettings(): CutoutTessellationSettings {
     opacityMargin: 0.1,
     opacityMarginEnabled: false,
   };
+}
+
+/** Tessellation state of a cutout without derived vertices. */
+export function emptyTessellationState(): CutoutTessellationState {
+  return { amount: 0, refine: 0, style: 'Triangular', derivedCount: 0 };
 }
 
 export function defaultMeshTransform(): MeshTransformSettings {
@@ -87,7 +91,9 @@ export function createDefaultCutoutMesh(id: string, name: string, materialId = '
     name,
     materialId,
     outline,
+    userPoints: [],
     interiorPoints: [],
+    tessellation: emptyTessellationState(),
     indices: [0, 1, 2, 0, 2, 3],
     lods: {} as CutoutMesh['lods'],
     straightenAxis: [
@@ -95,10 +101,7 @@ export function createDefaultCutoutMesh(id: string, name: string, materialId = '
       [0.5, 1],
     ],
     straightenLinear: false,
-    anchors: [
-      { id: uid('anc'), uv: [0.5, 0.25], handleUv: [0.5, 0.34] },
-      { id: uid('anc'), uv: [0.5, 0.65], handleUv: [0.5, 0.74] },
-    ],
+    anchors: [],
     paint: createEmptyPaintLayers(outline.length),
     pivot: [0.5, 0],
     doubleSided: false,
@@ -114,15 +117,10 @@ export function createDefaultCutoutMesh(id: string, name: string, materialId = '
 }
 
 /**
- * Create the 8-vertex, 7-face polygon cutout
- * (High V:8 F:7, Med V:7 F:6, Low V:5 F:3, with stem anchors).
+ * Create the 8-vertex, 7-face polygon cutout (High V:8 F:7, Med V:7 F:6, Low V:5 F:3). It has no anchors: anchors are
+ * placed by the user (Anchors tool), a cutout without any attaches children at its pivot.
  */
-export function createReferenceClusterCutout(
-  id: string,
-  name: string,
-  materialId = 'cluster',
-  anchorCount: 2 | 4 = 2,
-): CutoutMesh {
+export function createReferenceClusterCutout(id: string, name: string, materialId = 'cluster'): CutoutMesh {
   // Note: v=0 is bottom (stem base), v=1 is top (leaf cluster tip)
   const outline: Point2[] = ensureCCW([
     [0.47, 0.01], // bottom stem pivot
@@ -133,26 +131,16 @@ export function createReferenceClusterCutout(
     [0.02, 0.43], // mid-left
     [0.08, 0.20], // lower-left
   ]);
-  const interiorPoints: Point2[] = [[0.47, 0.44]];
-  const anchors: CutoutAnchor[] =
-    anchorCount === 4
-      ? [
-          { id: uid('anc'), uv: [0.47, 0.26], handleUv: [0.47, 0.35] },
-          { id: uid('anc'), uv: [0.48, 0.63], handleUv: [0.48, 0.72] },
-          { id: uid('anc'), uv: [0.27, 0.48], handleUv: [0.21, 0.55] },
-          { id: uid('anc'), uv: [0.69, 0.50], handleUv: [0.75, 0.57] },
-        ]
-      : [
-          { id: uid('anc'), uv: [0.47, 0.26], handleUv: [0.47, 0.35] },
-          { id: uid('anc'), uv: [0.48, 0.63], handleUv: [0.48, 0.72] },
-        ];
+  const userPoints: Point2[] = [[0.47, 0.44]];
 
   const cutout: CutoutMesh = {
     id,
     name,
     materialId,
     outline,
-    interiorPoints,
+    userPoints,
+    interiorPoints: userPoints.map((p): Point2 => [p[0], p[1]]),
+    tessellation: emptyTessellationState(),
     indices: [],
     lods: {} as CutoutMesh['lods'],
     straightenAxis: [
@@ -161,8 +149,8 @@ export function createReferenceClusterCutout(
       [0.48, 1],
     ],
     straightenLinear: false,
-    anchors,
-    paint: createEmptyPaintLayers(outline.length + interiorPoints.length),
+    anchors: [],
+    paint: createEmptyPaintLayers(outline.length + userPoints.length),
     pivot: [0.47, 0.01],
     doubleSided: false,
     settings: defaultTessellationSettings(),
@@ -182,15 +170,9 @@ export function updateCutoutBounds(cutout: CutoutMesh, atlasScale = 1): [number,
     cutout.boundsMeters = [cutout.scale, cutout.scale];
     return cutout.boundsMeters;
   }
-  let minU = Infinity, minV = Infinity, maxU = -Infinity, maxV = -Infinity;
-  for (const [u, v] of cutout.outline) {
-    if (u < minU) minU = u;
-    if (v < minV) minV = v;
-    if (u > maxU) maxU = u;
-    if (v > maxV) maxV = v;
-  }
-  const w = Math.max(0.01, maxU - minU) * atlasScale * cutout.scale;
-  const h = Math.max(0.01, maxV - minV) * atlasScale * cutout.scale;
+  const bounds = outlineBounds(cutout);
+  const w = bounds.w * atlasScale * cutout.scale;
+  const h = bounds.h * atlasScale * cutout.scale;
   cutout.boundsMeters = [Math.round(w * 1000) / 1000, Math.round(h * 1000) / 1000];
   return cutout.boundsMeters;
 }
@@ -203,9 +185,8 @@ export function resetCutoutOutline(cutout: CutoutMesh): void {
     [1, 1],
     [0, 1],
   ];
-  cutout.interiorPoints = [];
+  cutout.userPoints = [];
   cutout.pivot = [0.5, 0];
-  syncPaintArrays(cutout);
   rebuildCutoutLods(cutout);
   updateCutoutBounds(cutout);
 }
@@ -284,7 +265,7 @@ export function mirrorCutoutOutline(cutout: CutoutMesh, explicitAxisU?: number):
 
   // Mirror interior points symmetrically
   const newInterior: Point2[] = [];
-  for (const [u, v] of cutout.interiorPoints) {
+  for (const [u, v] of cutout.userPoints) {
     if (!pointInPolygon([u, v], cutout.outline)) continue;
     if (Math.abs(u - axisU) <= eps) {
       newInterior.push([axisU, v]);
@@ -295,26 +276,51 @@ export function mirrorCutoutOutline(cutout: CutoutMesh, explicitAxisU?: number):
       if (pointInPolygon([ru, v], cutout.outline)) newInterior.push([ru, v]);
     }
   }
-  cutout.interiorPoints = newInterior;
-  syncPaintArrays(cutout);
+  cutout.userPoints = newInterior;
   rebuildCutoutLods(cutout);
   updateCutoutBounds(cutout);
 }
 
 /**
- * Recompute interior Steiner points from `cutout.settings.tessAmount` and rebuild LODs.
+ * Apply Tess. amount / Refine edges / style non-destructively: the existing triangles are subdivided in place
+ * (`tessellation.ts`), `userPoints`, outline, pivot, anchors, masks and sections are untouched, and lowering the amount
+ * returns to the previous mesh. Rebuilds the LOD variants.
  */
 export function applyTessellationSettings(cutout: CutoutMesh): void {
   cutout.doubleSided = cutout.settings.doubleSided;
-  if (cutout.settings.tessAmount > 0.01) {
-    cutout.interiorPoints = generateTessellationPoints(
-      cutout.outline,
-      cutout.settings.tessAmount,
-      cutout.straightenAxis,
-      cutout.settings.tessellation,
-    );
-  }
-  syncPaintArrays(cutout);
+  rebuildCutoutLods(cutout);
+}
+
+/**
+ * Add an interior point (a user edit). Its paint starts neutral; the derived tessellation vertices keep theirs.
+ * Returns the index of the point in `userPoints`.
+ */
+export function addUserPoint(cutout: CutoutMesh, uv: Point2): number {
+  const at = cutout.outline.length + cutout.userPoints.length;
+  cutout.paint.vertexMask.splice(at, 0, 1);
+  cutout.paint.vertexSection.splice(at, 0, 1);
+  cutout.paint.vertexColor.splice(at * 4, 0, 1, 1, 1, 1);
+  cutout.userPoints.push([uv[0], uv[1]]);
+  rebuildCutoutLods(cutout);
+  return cutout.userPoints.length - 1;
+}
+
+/** Remove the user point `index` together with its paint; no-op when out of range. */
+export function removeUserPoint(cutout: CutoutMesh, index: number): void {
+  if (index < 0 || index >= cutout.userPoints.length) return;
+  const at = cutout.outline.length + index;
+  cutout.paint.vertexMask.splice(at, 1);
+  cutout.paint.vertexSection.splice(at, 1);
+  cutout.paint.vertexColor.splice(at * 4, 4);
+  cutout.userPoints.splice(index, 1);
+  rebuildCutoutLods(cutout);
+}
+
+/** Replace the user points (Generate): paint is reset to neutral for them, the tessellation is re-derived. */
+export function replaceUserPoints(cutout: CutoutMesh, points: readonly Point2[]): void {
+  cutout.userPoints = points.map((p): Point2 => [p[0], p[1]]);
+  cutout.tessellation.derivedCount = 0;
+  cutout.paint = createEmptyPaintLayers(cutout.outline.length + cutout.userPoints.length);
   rebuildCutoutLods(cutout);
 }
 
@@ -368,14 +374,9 @@ export function removeAnchor(cutout: CutoutMesh, anchorId?: string): void {
   }
 }
 
+/** Anchors > Reset: back to the default, which is no anchors (children attach at the pivot). */
 export function resetAnchors(cutout: CutoutMesh): void {
-  const axis = cutout.straightenAxis.length >= 2 ? cutout.straightenAxis : defaultAxisFor(cutout);
-  const at = (t: number): Point2 => samplePolyline(axis, t);
-  cutout.anchors = [0.26, 0.63].map((t) => {
-    const p = at(t);
-    const q = at(Math.min(1, t + 0.09));
-    return { id: uid('anc'), uv: [p[0], p[1]] as Point2, handleUv: [q[0], q[1]] as Point2 };
-  });
+  cutout.anchors = [];
 }
 
 /**

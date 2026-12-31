@@ -1,5 +1,5 @@
 import type { NodeContext, NodeInputs, NodeOutputs } from '@/contracts/nodes';
-import { getNumber, getString, type NodeParams } from '@/contracts/params';
+import { getBool, getNumber, getString, type NodeParams } from '@/contracts/params';
 import { SkeletonBuilder } from '@/contracts/skeleton';
 import { clamp, deg2rad } from '@/core/math';
 import { createSimplex } from '@/core/noise';
@@ -12,7 +12,7 @@ import { instanceKey } from '@/instances/keys';
 import { createSeasonSampler } from '@/seasons';
 import { lodLengthFactor, lodRadialFactor, readGeneratorLod } from './dynamicLodParams';
 import { collectPlacements, curveFactor, emptyFoliage, foliageOutput, isActive, itemVertexColor, parentOf, pickLeafType, readVertexColorOptions, varied } from './foliageCommon';
-import { knotFrame } from './knot';
+import { attachFrameAt, attachProbeOf } from './attachSkin';
 import { addShapeAnchors, emitPiece, MAX_FINS, pickedShape, SlotBuckets, surfaceTint, windAtY, windProfile } from './surfaceDetail';
 
 const styleOf = (p: NodeParams): FinStyle => {
@@ -49,6 +49,8 @@ export function evaluateFin(ctx: NodeContext, inputs: NodeInputs, p: NodeParams)
   const scale: [number, number, number] = [Math.max(0.01, getNumber(p, 'finScaleX', 1)), Math.max(0.01, getNumber(p, 'finScaleY', 1)), Math.max(0, getNumber(p, 'finScaleZ', 1))];
   const flipMode = getString(p, 'finFlip', 'random');
   const style = styleOf(p);
+  const probe = attachProbeOf(inputs, parent);
+  const flipNormals = getBool(p, 'finFlipNormals', false);
   const sizeParent = Math.max(0, getNumber(p, 'finSizeParent', 0)) / 100;
   const puffiness = clamp(getNumber(p, 'finPuffiness', 0.3), 0, 1);
   const matchSurface = clamp(getNumber(p, 'finMatchSurface', 0.5), 0, 1);
@@ -72,7 +74,7 @@ export function evaluateFin(ctx: NodeContext, inputs: NodeInputs, p: NodeParams)
     const type = pickLeafType(rng.fork('type'), p, 'leaf', seasons.value(rng, pl.sample.u));
     const materialId = type.materialId || 'leaf';
     const r = rng.fork('shape');
-    const frame = knotFrame(parent, pl.branch, pl);
+    const frame = attachFrameAt(parent, pl.branch, pl);
     const length = Math.max(1e-3, varied(r, p, 'finSize', 0.25) * curveFactor(p, 'finSize', pl.sample.u) + sizeParent * frame.radius);
     const width = Math.max(1e-3, varied(r, p, 'finWidth', 0.2) * curveFactor(p, 'finWidth', pl.sample.u));
     const startAngle = deg2rad(varied(r, p, 'finStartAngle', 60));
@@ -91,6 +93,7 @@ export function evaluateFin(ctx: NodeContext, inputs: NodeInputs, p: NodeParams)
       startAngle,
       roll,
       flip,
+      flipNormals,
       fold,
       curl,
       noise: { amount: noiseAmount, scale: noiseScale, source: noise, offset: [nr.range(-50, 50), nr.range(-50, 50)] },
@@ -99,6 +102,7 @@ export function evaluateFin(ctx: NodeContext, inputs: NodeInputs, p: NodeParams)
       matchSurface,
       segmentsWidth: segs.width,
       segmentsLength: segs.length,
+      probe,
       ...(shape ? { shape } : {}),
     });
 

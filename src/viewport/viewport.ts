@@ -33,6 +33,7 @@ import { setPointPixelRatio } from './debug/roundPoints';
 import { SceneObjectsLayer } from './sceneObjectsLayer';
 import { getSceneObjects, onSceneObjectsChange } from './viewState';
 import { buildEnvironmentFromFile, buildGradientEnvironment, getLighting, type LightingSettings } from './lighting';
+import type { UvViewSettings } from '@/contracts/app';
 import type { FrameInfo, ViewportContent, ViewportOptions } from './types';
 import { isSurfaceMesh, ViewModeController } from './viewModes';
 import type { VcPacking } from '@/geometry/vertexColor';
@@ -171,6 +172,18 @@ export class Viewport {
     this.modes.setVertexColorPacking(packing);
     if (this.content) this.modes.apply(this.content, this.options.viewMode);
     this.requestRender();
+  }
+
+  /** Texel density target / texture size / checker option of the UV view modes. */
+  setUvView(settings: UvViewSettings): void {
+    this.modes.setUvView(settings);
+    if (this.content && ['uv', 'texelDensity', 'uvStretch'].includes(this.options.viewMode)) this.modes.apply(this.content, this.options.viewMode);
+    this.requestRender();
+  }
+
+  /** Receives the legend of the Texel density / UV stretching views (null when another mode is active). */
+  setUvLegendListener(listener: ((text: string | null) => void) | null): void {
+    this.modes.onUvLegend = listener;
   }
 
   /** Tree > Lightmap resolution used by the Lightmap density view. */

@@ -1,4 +1,7 @@
+import { batch } from '@/app/commands/batch';
+import { SetParamCommand } from '@/app/commands/graphCommands';
 import type { AppContext } from '@/app/context';
+import type { Command } from '@/contracts/app';
 import {
   OVERRIDES_PARAM_ID,
   findOverride,
@@ -6,7 +9,7 @@ import {
   readOverrides,
   upsertOverride,
 } from './overrides';
-import type { InstanceOverride, InstanceRef, InstanceTable, OverrideMode, OverrideScalar, TransformField } from './types';
+import { InstanceKind, type InstanceKindValue, type InstanceOverride, type InstanceRef, InstanceTable, OverrideMode, OverrideParam, OverrideScalar, TransformField } from './types';
 
 /**
  * Writes instance overrides through the Command system: every write is one `setParam` on the node's reserved
@@ -44,7 +47,8 @@ export class OverrideEditor {
         if (!base.anchor && table) {
           for (let i = 0; i < table.count; i++) {
             if (table.key[i] === ref.key) {
-              base.anchor = { parentKey: table.parentKey[i] as number, index: table.index[i] as number };
+              const kind = table.kind[i] as InstanceKindValue;
+              base.anchor = { parentKey: table.parentKey[i] as number, index: table.index[i] as number, ...(kind !== InstanceKind.Ordinary ? { kind } : {}) };
               break;
             }
           }
@@ -61,6 +65,11 @@ export class OverrideEditor {
 
   setParam(refs: readonly InstanceRef[], paramId: string, mode: OverrideMode, value: (ref: InstanceRef) => OverrideScalar, merge: boolean): void {
     this.update(refs, (o, ref) => ({ ...o, params: { ...o.params, [paramId]: { mode, value: value(ref) } } }), merge);
+  }
+
+  /** Store the same override entry (value and / or curve offset) for `paramId` on every instance. */
+  setParamEntry(refs: readonly InstanceRef[], paramId: string, entry: OverrideParam, merge: boolean): void {
+    this.update(refs, (o) => ({ ...o, params: { ...o.params, [paramId]: entry } }), merge);
   }
 
   resetParam(refs: readonly InstanceRef[], paramId: string): void {
@@ -84,6 +93,31 @@ export class OverrideEditor {
     if (next.length === all.length) return;
     this.app.graph.setParam(nodeId, OVERRIDES_PARAM_ID, overridesParamState(next), false);
     this.commit();
+  }
+
+  /**
+   * Undoable commands that remove ALL overrides of the given generators (pruned and hidden pieces included, so deleted
+   * nodes come back); `count` is the number of instance overrides removed. Locked nodes are skipped.
+   */
+  clearCommands(nodeIds: readonly string[]): { commands: Command[]; count: number } {
+    const model = this.app.graph.model;
+    const commands: Command[] = [];
+    let count = 0;
+    for (const id of nodeIds) {
+      const node = model.getNode(id);
+      const n = node && !node.locked ? readOverrides(node.params).length : 0;
+      if (n === 0) continue;
+      count += n;
+      commands.push(new SetParamCommand(model, id, OVERRIDES_PARAM_ID, overridesParamState([])));
+    }
+    return { commands, count };
+  }
+
+  /** Clear Node Edits: remove every override of the given generators as one undo step. Returns the number removed. */
+  clearNodes(nodeIds: readonly string[]): number {
+    const { commands, count } = this.clearCommands(nodeIds);
+    if (commands.length > 0) this.app.graph.exec(batch('Clear Node Edits', commands));
+    return count;
   }
 
   /** Copy the overrides of `from` onto `targets` (parameters and transform; flags are not copied). */

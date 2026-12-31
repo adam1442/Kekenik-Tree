@@ -302,7 +302,7 @@ describe('attachment frames follow the deformed axis', () => {
     const anchorUv: [number, number] = [0.5, 0.8];
     const c = createDefaultCutoutMesh('dc', 'dc', 'leaf');
     c.outline = [[0.5, 0], [1, 0.4], [0.5, 1], [0, 0.4]];
-    c.interiorPoints = [anchorUv];
+    c.userPoints = [anchorUv];
     c.straightenAxis = [[0.5, 0], [0.5, 1]];
     c.anchors = [{ id: 'dc_a0', uv: anchorUv, handleUv: [0.6, 0.9] }];
     rebuildCutoutLods(c);
@@ -432,7 +432,7 @@ describe('mesh LOD selection', () => {
   it('the Leaf node picks the mesh LOD from the viewport LOD and warns about an unusable offset', () => {
     const c = createDefaultCutoutMesh('lc', 'lc', 'leaf');
     c.outline = [[0.5, 0], [0.9, 0.2], [1, 0.5], [0.9, 0.8], [0.5, 1], [0.1, 0.8], [0, 0.5], [0.1, 0.2]];
-    c.interiorPoints = [[0.5, 0.3], [0.5, 0.6]];
+    c.userPoints = [[0.5, 0.3], [0.5, 0.6]];
     c.straightenAxis = [[0.5, 0], [0.5, 1]];
     rebuildCutoutLods(c);
     ensureCutoutAttachmentData(c);

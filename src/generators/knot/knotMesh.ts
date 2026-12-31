@@ -1,5 +1,7 @@
 import { clamp, lerp } from '@/core/math';
+import { attachSurface } from '@/generators/attach';
 import { remapToRect, tubeU } from '@/generators/uv';
+import type { SkinProbe } from '@/generators/weld/skinProbe';
 import {
   SECTION_CORE,
   SECTION_INNER,
@@ -15,8 +17,6 @@ import {
 } from './types';
 
 const TAU = Math.PI * 2;
-/** Largest angle (around the parent) a knot may span on either side of its centre. */
-const MAX_WRAP = Math.PI * 0.95;
 const EPS = 1e-9;
 
 /** Smoothstep with zero slope at both ends (the knot meets the parent tangentially). */
@@ -33,45 +33,8 @@ export interface KnotMeshInput {
   noise: KnotNoiseSource;
   /** Per-knot offset of the noise lookups (so every knot looks different). */
   noiseOffset: readonly [number, number];
-}
-
-export interface Surface {
-  /** Writes the surface point (x across, y along the parent, in metres) lifted by `h` along the surface normal. */
-  at(x: number, y: number, h: number, out: Float64Array): void;
-}
-
-/** The parent as a cone around its axis (position, radius, taper at the knot), the same skin model the weld solver uses, as a parametric map. */
-export function parentSkin(f: KnotFrame): Surface {
-  const [ax, ay, az] = f.axisPoint;
-  const [tx, ty, tz] = f.tangent;
-  const [nx, ny, nz] = f.normal;
-  const [bx, by, bz] = f.binormal;
-  return {
-    // out: px, py, pz, nx, ny, nz, angle
-    at(x, y, h, out) {
-      const rad = Math.max(1e-5, f.radius + f.slope * y);
-      const ang = f.azimuth + clamp(x / rad, -MAX_WRAP, MAX_WRAP);
-      const c = Math.cos(ang);
-      const s = Math.sin(ang);
-      const dx = nx * c + bx * s;
-      const dy = ny * c + by * s;
-      const dz = nz * c + bz * s;
-      let sx = dx - f.slope * tx;
-      let sy = dy - f.slope * ty;
-      let sz = dz - f.slope * tz;
-      const l = Math.hypot(sx, sy, sz) || 1;
-      sx /= l;
-      sy /= l;
-      sz /= l;
-      out[0] = ax + tx * y + dx * rad + sx * h;
-      out[1] = ay + ty * y + dy * rad + sy * h;
-      out[2] = az + tz * y + dz * rad + sz * h;
-      out[3] = sx;
-      out[4] = sy;
-      out[5] = sz;
-      out[6] = ang;
-    },
-  };
+  /** Mesh queries of the parent's final (displaced) skin; absent = the analytic cone of `frame`. */
+  probe?: SkinProbe | null;
 }
 
 /** UV the parent tube has at a surface point: U from the angle around it, V along its axis. */
@@ -110,7 +73,7 @@ export function buildKnotMesh(inp: KnotMeshInput): KnotMesh {
   const wOuter = Math.max(0.05, S.width);
   const wInner = wOuter * Math.max(0.05, S.inner.scale);
   const curv = S.inner.curvature;
-  const surface = parentSkin(frame);
+  const surface = attachSurface(frame, inp.probe ?? null);
   const cosR = Math.cos(S.rotation);
   const sinR = Math.sin(S.rotation);
   const [ox, oy] = inp.noiseOffset;

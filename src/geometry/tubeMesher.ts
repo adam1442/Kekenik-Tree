@@ -1,4 +1,5 @@
 import type { MeshData } from '@/contracts/mesh';
+import { catmullRom } from '@/core/math';
 import type { Branch, Skeleton } from '@/contracts/skeleton';
 import type { DisplaceDirection, TubeDisplacer } from './displaceMesh';
 import { createSectionEvaluator, ROUND_SECTION, type SectionShape } from './crossSection';
@@ -6,11 +7,12 @@ import { cross, dot, hash01, len, mul, norm, orthogonalize, perpendicular, rotat
 import { MeshAccumulator, newVertex, type VertexAttrs } from './meshAccumulator';
 import { computeSkeletonWind, WIND_ATTRIBUTES, windPhase1OfTuple, type WindTuple } from './windAttributes';
 import { blendWeldWind, parentWindAt, windArraysOf } from './weldWind';
-import { ChildPathEvaluator, frameNormalFor, lightingNormal, lightingValue, parentSurfaceFor, solveWeld, squashSurface, weldBlendValue, weldRingCount, type ChildPath, type ParentSurface, type WeldMeshOptions, type WeldResult } from '@/generators/weld';
-import { bendPushFactor, leanNormal, seamWeight, squashRadius, SUB_LEVEL_ATTR } from '@/generators/skin';
+import { ChildPathEvaluator, frameNormalFor, lightingNormal, lightingValue, parentSurfaceFor, solveWeld, squashSurface, weldBlendValue, weldRingCount, type ChildPath, type ParentSkin, type ParentSurface, type WeldMeshOptions, type WeldResult } from '@/generators/weld';
+import { bendPushFactor, leanNormal, reactionWoodFactor, ringReactionWood, seamWeight, squashRadius, SUB_LEVEL_ATTR } from '@/generators/skin';
 import { DEFAULT_UV_MAPPING, remapToRect, tubeU, WHOLE_MAP, type UvMapping, type UvRect } from '@/generators/uv';
-import { planBranchUv, writeUvAttributes, type UvMaterialOptions, type UvPlan } from './tubeUv';
-import { EXTENSION_ATTR, EXTENSION_DISPLACE_ATTR, EXTENSION_GROUP_VALUE, EXTENSION_SMOOTH_ATTR, crotchSeamAmount, crotchSeamWeight, effectiveSplitSides, extensionBlendValue, sharedEndNormal, splitHalfMapping } from '@/generators/split';
+import { discUv, domeVertexUv } from './capUv';
+import { planBranchUv, ringTilesOf, writeUvAttributes, type UvMaterialOptions, type UvPlan } from './tubeUv';
+import { EXTENSION_ATTR, EXTENSION_DISPLACE_ATTR, EXTENSION_GROUP_VALUE, EXTENSION_SMOOTH_ATTR, crotchSeamAmount, crotchSeamWeight, effectiveSplitSides, extensionBlendValue, planSplitRings, sharedEndNormal, splitHalfMapping } from '@/generators/split';
 import { ringStartAngle, snapRingShifted, snapRingToPolygon } from './ringSnap';
 import { createButtressProfile, type ButtressSpec } from './buttress';
 import { alignCrotchPhase, blendCrotchWind, buildSplitCrotch, crotchBlend, crotchRing0Normal, emitCrotch, emitCrotchCaps, findSplitLobes, lobeContinuation, lobeEndRing, lobeEndVertexIds, lobeEndWind, publishLobeContinuation, publishLobeEndRings, publishLobeEndVertices, transitionStart, type CrotchBuild, type CrotchCaps, type CrotchDisplaceFn, type CrotchEmit } from './splitCrotch';
@@ -94,8 +96,12 @@ export interface TubeOptions {
   /** Bark: vertex spacing around a branch (metres) and side cap used by the generators to size the rings; the mesher itself does not read them. */
   displaceSideSpacing?: number;
   displaceMaxSides?: number;
+  /** Per-branch vertex cap (Bark: Max vertices). A split shares it between the tube and the crotch (K05). */
+  displaceMaxVertices?: number;
   /** Fuse branches whose skeleton `weld` attribute is 1 into their parent's surface (see `generators/weld`). */
   weld?: WeldMeshOptions;
+  /** Final mesh of the parent node: with Force ray casts the weld rings are put on it (see `StructureData.skin`). */
+  parentSkin?: ParentSkin;
   /** Skin > Radius > Roll in degrees: rotates the rings (section, squash, texture) around the spine. */
   roll?: number;
   /** Skin > Radius > Smooth 0..1: pushes the rings out on bends. */
@@ -104,6 +110,8 @@ export interface TubeOptions {
   seam?: number;
   /** Skin > Squash: Amount 0..1 and the Rotate angle in radians. */
   squash?: { amount: number; rotate: number };
+  /** Growth > Reaction wood 0..1: swelling on the underside of strongly bent rings (not on extensions, split halves and welded rings). */
+  reactionWood?: number;
   /**
    * Skin > Extensions > Blend length (parent radii) / Contrast / Noise: material blend at the base of an extension (or split half) whose
    * material differs from its parent's. Written to the weld blend channels; inherited / equal materials write nothing.
@@ -151,9 +159,6 @@ interface Samples {
   first: number;
 }
 
-const catmull = (p0: number, p1: number, p2: number, p3: number, f: number): number =>
-  0.5 * (2 * p1 + (-p0 + p2) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (-p0 + 3 * p1 - 3 * p2 + p3) * f * f * f);
-
 /** Replaces the last point of a truncated branch (a splitting parent ends where the shared transition starts). */
 interface TailPoint {
   pos: V3;
@@ -191,9 +196,9 @@ function sampleBranch(sk: Skeleton, b: Branch, o: TubeOptions, junction: boolean
       while (i < n - 2 && (cum[i + 1] as number) < L) i++;
       const span = (cum[i + 1] as number) - (cum[i] as number);
       const f = span > 1e-12 ? Math.min(1, Math.max(0, (L - (cum[i] as number)) / span)) : 0;
-      px.push(catmull(P(i - 1, 0), P(i, 0), P(i + 1, 0), P(i + 2, 0), f));
-      py.push(catmull(P(i - 1, 1), P(i, 1), P(i + 1, 1), P(i + 2, 1), f));
-      pz.push(catmull(P(i - 1, 2), P(i, 2), P(i + 1, 2), P(i + 2, 2), f));
+      px.push(catmullRom(P(i - 1, 0), P(i, 0), P(i + 1, 0), P(i + 2, 0), f));
+      py.push(catmullRom(P(i - 1, 1), P(i, 1), P(i + 1, 1), P(i + 2, 1), f));
+      pz.push(catmullRom(P(i - 1, 2), P(i, 2), P(i + 1, 2), P(i + 2, 2), f));
       rr.push(R(i) + (R(i + 1) - R(i)) * f);
       sf.push(i + f);
     }
@@ -411,11 +416,13 @@ function solveBranchWeld(
   const base: [number, number, number] = [sm.pos[0] as number, sm.pos[1] as number, sm.pos[2] as number];
   const hint = Math.min(pr.branch.count - 1, Math.max(0, b.parentPoint - start));
   const parentSides = pr.sk.attributes.get('radialSides')?.[start] ?? 0;
-  const raw = parentSurfaceFor(positions, radii, pr.branch.count, base, hint, parentSides, w.forceRays);
+  const skin = w.forceRays && pr.sk !== sk && o.parentSkin?.skeleton === pr.sk ? o.parentSkin.bvh() : null;
+  const raw = parentSurfaceFor(positions, radii, pr.branch.count, base, hint, parentSides, w.forceRays, skin);
   if (!raw) return null;
   const point = start + hint;
   const attachPos: V3 = [pr.sk.position[point * 3] as number, pr.sk.position[point * 3 + 1] as number, pr.sk.position[point * 3 + 2] as number];
-  const surface = squashedParentSurface(raw, pr.sk, point, base);
+  // A measured surface is the parent's final mesh: its squash is already in it.
+  const surface = raw.measured ? raw : squashedParentSurface(raw, pr.sk, point, base);
   const nrm = new Float32Array(sm.n * 3);
   for (let i = 0; i < sm.n; i++) {
     const f = frames[i] as V3;
@@ -432,6 +439,7 @@ function solveBranchWeld(
     spread: w.spread,
     upper: w.upper,
     lower: w.lower,
+    relax: w.relax,
     aspect: sqrtA,
     section: (a, s) => section.radius(a, s) * (sq ? squashRadius(a, sq.amount, sq.rotate) : 1),
   });
@@ -623,6 +631,23 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
     }
     // A splitting parent needs an even radial count (two arcs of N / 2 + 1 vertices); below 6 the lobe rings would be digons.
     if (tail) sides = effectiveSplitSides(sides);
+    // K05: a displaced split subdivides its crotch with the plain tube's spacing rule and shares the vertex cap with the tube.
+    let branchOpts = opts;
+    let crotchRings = 0;
+    if (tail && lobePair && (opts.displace || opts.displaceField) && (opts.maxSegmentLength ?? 0) > 0) {
+      const lobeLength = (l: Branch): number => pathLength(sk, l.start, l.start + l.count - 1);
+      const ringPlan = planSplitRings({
+        tubeLength: pathLength(sk, b.start, b.start + b.count - 1),
+        crotchLength: Math.max(lobeLength(lobePair[0]), lobeLength(lobePair[1])),
+        spacing: opts.maxSegmentLength as number,
+        sides,
+        maxRings: opts.displaceMaxRings ?? 600,
+        maxVertices: opts.displaceMaxVertices ?? Infinity,
+        plannedRings: lobePair[0].count,
+      });
+      crotchRings = ringPlan.crotchRings;
+      if (ringPlan.budgeted) branchOpts = { ...opts, displaceMaxRings: ringPlan.tubeRings - 1 };
+    }
     const V = sides + 1;
     // Extensions (and the sides of a split) continue their parent's end: no buried ring, no collar, no base cap.
     const attached = b.parentPoint >= 0;
@@ -639,7 +664,7 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
     let attach: ParentAttach | null = null;
     let weldWind: { wind: Float32Array; pivot: V3 } | null = null;
     if (junction && opts.weld && (sk.attributes.get(WELD_ATTR)?.[b.start] ?? 0) === 1) {
-      const plain = sampleBranch(sk, b, opts, false, 0, tail);
+      const plain = sampleBranch(sk, b, branchOpts, false, 0, tail);
       if (plain.n >= 2) {
         const plainFrames = buildNormals(sk, b, plain, opts);
         const solved = solveBranchWeld(sk, b, plain, plainFrames, sides, opts, section, sqrtA, wind);
@@ -655,7 +680,7 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
       }
     }
     if (!sm) {
-      sm = sampleBranch(sk, b, opts, junction, collarAmount, tail);
+      sm = sampleBranch(sk, b, branchOpts, junction, collarAmount, tail);
       if (sm.n >= 2) frames = buildNormals(sk, b, sm, opts);
     }
     if (sm.n < 2) continue;
@@ -665,6 +690,7 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
     // Siblings on one open end (Count 3+) lean towards the normal of the end's own cylinder: its axis is the parent's last point
     const endAxis = extensionValue >= EXTENSION_GROUP_VALUE && host ? endAxisAt(host, b.parentPoint) : null;
     const parentMaterial = (host === sk ? branchMaterials.get(b.parentBranch) : undefined) ?? opts.inheritedMaterial ?? opts.materialId;
+    const half = lobeUv.get(bi);
     const plan: UvPlan = planBranchUv({
       mapping: uvMap,
       ...(opts.uvMaterials ? { materials: opts.uvMaterials } : {}),
@@ -680,8 +706,8 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
       seed,
       fallbackMaterial: opts.materialId,
       inheritedMaterial: parentMaterial,
+      ...(half ? { lobeTiles: half.uTiles } : {}),
     });
-    const half = lobeUv.get(bi);
     if (half && !plan.patch && plan.vRing.length > 0) {
       // Each half carries half of the parent's U tiles; V starts where the crotch ends (no jump at the first child ring).
       plan.uTiles = half.uTiles;
@@ -711,6 +737,7 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
     const finFloor = sm.pos[sm.first * 3 + 2] as number;
     const squash = opts.squash && opts.squash.amount > 0 ? opts.squash : null;
     const smoothAmount = Math.min(1, Math.max(0, opts.smooth ?? 0));
+    const reactionAmount = isExtension || isFusedLobe || tail ? 0 : Math.min(1, Math.max(0, opts.reactionWood ?? 0));
     const seamAmount = junction ? Math.min(1, Math.max(0, opts.seam ?? 0)) : 0;
     // Weld texture blend: the value of every ring (0 at the parent side .. 1 up the child).
     const blendOpt = weld && attach ? (opts.weld?.blend ?? null) : null;
@@ -734,6 +761,8 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
     let rMax = 0;
     for (let i = 0; i < R; i++) rMax = Math.max(rMax, sm.rad[i] as number);
     const uTiles = plan.uTiles;
+    /** Tiles at the last ring: the crotch of a split continues it. */
+    const uTilesEnd = ringTilesOf(plan, R - 1);
     const tintMul = 1 + (hash01(b.id + 1, seed) * 2 - 1) * (opts.tintVariance ?? 0) * 0.5;
     const parentT = junction && opts.parent && b.parentPoint < opts.parent.count ? (opts.parent.t[b.parentPoint] as number) : 0.5;
     const parentColor = junction && opts.parent ? opts.color(Math.max(0, b.generation - 1), parentT) : null;
@@ -818,6 +847,7 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
         }
         continue;
       }
+      if (!cont) dv.uTiles = ringTilesOf(plan, i);
       const N = frames[i] as V3;
       const Tn: V3 = [sm.tan[i * 3] as number, sm.tan[i * 3 + 1] as number, sm.tan[i * 3 + 2] as number];
       const B = cross(Tn, N);
@@ -825,6 +855,7 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
       const collar = 1 + collarAmount * Math.exp(-Math.max(0, s) / (collarLength * r0));
       let radius = (i === 0 && junction ? (sm.rad[0] as number) : (sm.rad[i] as number) * collar);
       if (swellAmount > 0 && !(i === 0 && junction)) radius += swellAmount * collarSwellBump((s - swellStart) / (collarLength * r0));
+      const reaction = reactionAmount > 0 ? ringReactionWood(sm.tan, sm.s, i, R, radius, reactionAmount) : 0;
       let slope = 0;
       if (displaced && opts.displaceDirection !== 'radial') {
         const a = Math.max(0, i - 1);
@@ -873,6 +904,7 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
         const oz = N[2] * c * sqrtA + B[2] * sn / sqrtA;
         let m = section.radius(a, s) * radius;
         if (squash) m *= squashRadius(a, squash.amount, squash.rotate);
+        if (reaction > 0) m *= reactionWoodFactor(reaction, N[2] * c + B[2] * sn);
         const fin = fins ? fins(a, s, sm.rad[sm.first] as number) : 0;
         m += fin;
         const o = (i * V + j) * 3;
@@ -978,6 +1010,7 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
           return [gp[o] as number, gp[o + 1] as number, gp[o + 2] as number];
         },
         crotchDisplace,
+        crotchRings,
       );
       if (opts.displaceField || opts.displace) {
         const arcEnd = crotch.arc[crotch.mesh.rings - 1] as number;
@@ -1085,7 +1118,7 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
         const tg = norm(dPu, perpendicular(n));
         const bit = cross(n, tg);
         const vHere = onWeld && weld ? plan.vAt(weld.vs[i * sides + jm] as number) : vBase;
-        let u = tubeU(j / sides, uTiles, plan.uOffset, plan.twist, vHere);
+        let u = tubeU(j / sides, ringTilesOf(plan, i), plan.uOffset, plan.twist, vHere);
         let v = vHere;
         if (ringRect) [u, v] = remapToRect(ringRect, j / sides, vHere);
         const vx = newVertex();
@@ -1245,13 +1278,14 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
         rotate: uvRotate,
         tipSlope: plan.tipSlope,
         confined: plan.confined,
+        disc: plan.discCaps,
       };
       const crotchEmit: CrotchEmit = {
         build: cb,
         lastRing,
         uv: (code, ring) => {
           const vHere = ring === 0 ? (plan.vRing[R - 1] as number) : plan.vAt(sLast + (cb.arc[ring] as number));
-          let u = tubeU(code / sides, uTiles, plan.uOffset, plan.twist, vHere);
+          let u = tubeU(code / sides, uTilesEnd, plan.uOffset, plan.twist, vHere);
           let v = vHere;
           if (lastRect) [u, v] = remapToRect(lastRect, code / sides, vHere);
           return uvRotate ? [v, u] : [u, v];
@@ -1261,7 +1295,7 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
         wind: (ring, lobe) => {
           const pr = lastRing[0] as VertexAttrs;
           const lb = (lobePair as [Branch, Branch])[lobe];
-          const at = lb.start + Math.min(lb.count - 1, ring);
+          const at = lb.start + Math.min(lb.count - 1, Math.round((ring * (lb.count - 1)) / Math.max(1, cb.mesh.rings - 1)));
           const half: WindTuple = [0, 1, 2, 3, 4].map((c) => ((wind[c] as Float32Array)[at] as number)) as WindTuple;
           return blendCrotchWind([pr.w0, pr.w1, pr.w2, pr.w3, pr.w4], half, ring, cb.mesh.rings);
         },
@@ -1281,8 +1315,8 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
       const sides1 = splitParents.get(bi);
       if (sides1 && !plan.patch) {
         const vEnd = plan.vAt(sLast + (cb.arc[cb.mesh.rings - 1] as number));
-        const m1 = splitHalfMapping(uTiles, plan.uOffset, cb.phase, sides, 1);
-        const m2 = splitHalfMapping(uTiles, plan.uOffset, cb.phase, sides, 2);
+        const m1 = splitHalfMapping(uTilesEnd, plan.uOffset, cb.phase, sides, 1);
+        const m2 = splitHalfMapping(uTilesEnd, plan.uOffset, cb.phase, sides, 2);
         if (m1) lobeUv.set(sides1.side1, { ...m1, vEnd });
         if (m2) lobeUv.set(sides1.side2, { ...m2, vEnd });
       }
@@ -1293,13 +1327,13 @@ export function buildTubeMesh(sk: Skeleton, opts: TubeOptions): MeshData {
     // --- tip dome
     if (opts.capEnd !== false && !crotch) {
       setSlot(materialOf(plan.materials.length - 1));
-      emitTipDome(acc, grid, sm, R, V, sides, tipRings, { rotate: uvRotate, tipSlope: plan.tipSlope, confined: plan.confined });
+      emitTipDome(acc, grid, sm, R, V, sides, tipRings, { rotate: uvRotate, tipSlope: plan.tipSlope, confined: plan.confined, disc: plan.discCaps });
     }
     // --- flat base cap
     const capStart = opts.capStart === undefined || opts.capStart === 'auto' ? !attached : opts.capStart;
     if (capStart) {
       setSlot(materialOf(0));
-      emitBaseCap(acc, grid, sm, V, sides, plan.patch ? (plan.rects[0] ?? WHOLE_MAP) : WHOLE_MAP);
+      emitBaseCap(acc, grid, sm, V, sides, plan.patch ? (plan.rects[0] ?? WHOLE_MAP) : WHOLE_MAP, plan.discCaps ? plan.baseSlope : 0);
     }
   }
   return acc.build(opts.materialId, true);
@@ -1313,7 +1347,7 @@ function emitTipDome(
   V: number,
   sides: number,
   rings: number,
-  uv: { rotate: boolean; tipSlope: number; confined: boolean },
+  uv: { rotate: boolean; tipSlope: number; confined: boolean; disc: boolean },
 ): void {
   const last = R - 1;
   const P: V3 = [sm.pos[last * 3] as number, sm.pos[last * 3 + 1] as number, sm.pos[last * 3 + 2] as number];
@@ -1323,6 +1357,16 @@ function emitTipDome(
   const ref = grid[last * V] as VertexAttrs;
   const vStep = uv.tipSlope * h;
   const apexShift = uv.confined ? 0 : 0.5;
+  // Taper compensation: a planar disc around the apex at the density of the tube end (no pole where a whole row of U meets one vertex).
+  const disc = uv.disc && uv.tipSlope > 0;
+  let centreU = 0;
+  let centreV = 0;
+  if (disc) {
+    for (let j = 0; j < sides; j++) {
+      centreU += (grid[last * V + j] as VertexAttrs).u / sides;
+      centreV += (grid[last * V + j] as VertexAttrs).v / sides;
+    }
+  }
   let prev: number[] = [];
   for (let k = 0; k < rings; k++) {
     const phi = (k / rings) * (Math.PI / 2);
@@ -1345,6 +1389,9 @@ function emitTipDome(
         u: uv.rotate ? src.u + vStep * (k / rings) : src.u,
         ao: src.ao,
       };
+      if (disc) {
+        [vv.u, vv.v] = domeVertexUv([centreU, centreV], uv.tipSlope, j % sides, sides, rl, h, phi);
+      }
       cur.push(acc.addVertex(vv));
     }
     if (prev.length) {
@@ -1359,24 +1406,36 @@ function emitTipDome(
     ...ref,
     px: P[0] + T[0] * h, py: P[1] + T[1] * h, pz: P[2] + T[2] * h,
     nx: T[0], ny: T[1], nz: T[2],
-    u: uv.rotate ? ref.u + vStep : ref.u + apexShift,
-    v: uv.rotate ? ref.v + apexShift : ref.v + vStep,
+    u: disc ? centreU : uv.rotate ? ref.u + vStep : ref.u + apexShift,
+    v: disc ? centreV : uv.rotate ? ref.v + apexShift : ref.v + vStep,
     tw: 1,
   });
   for (let j = 0; j < sides; j++) acc.addTriangle(prev[j] as number, prev[j + 1] as number, apex);
 }
 
-function emitBaseCap(acc: MeshAccumulator, grid: VertexAttrs[], sm: Samples, V: number, sides: number, rect: UvRect): void {
+/** `density` > 0 (V per metre at the base): a planar disc at the density of the tube end; 0 = the disc fills the UV rect. */
+function emitBaseCap(acc: MeshAccumulator, grid: VertexAttrs[], sm: Samples, V: number, sides: number, rect: UvRect, density: number): void {
   const P: V3 = [sm.pos[0] as number, sm.pos[1] as number, sm.pos[2] as number];
   const T: V3 = [sm.tan[0] as number, sm.tan[1] as number, sm.tan[2] as number];
   const ref = grid[0] as VertexAttrs;
-  const [cu, cv] = remapToRect(rect, 0.5, 0.5);
+  let [cu, cv] = remapToRect(rect, 0.5, 0.5);
+  if (density > 0) {
+    cu = 0;
+    cv = 0;
+    for (let j = 0; j < sides; j++) {
+      cu += (grid[j] as VertexAttrs).u / sides;
+      cv += (grid[j] as VertexAttrs).v / sides;
+    }
+  }
   const center = acc.addVertex({ ...ref, px: P[0], py: P[1], pz: P[2], nx: -T[0], ny: -T[1], nz: -T[2], u: cu, v: cv, tw: 1 });
   const ring: number[] = [];
   for (let j = 0; j < V; j++) {
     const src = grid[j] as VertexAttrs;
     const a = (2 * Math.PI * (j % sides)) / sides;
-    const [ru, rv] = remapToRect(rect, 0.5 + 0.5 * Math.cos(a), 0.5 + 0.5 * Math.sin(a));
+    const [ru, rv] =
+      density > 0
+        ? discUv(cu, cv, density, a, Math.hypot(src.px - P[0], src.py - P[1], src.pz - P[2]))
+        : remapToRect(rect, 0.5 + 0.5 * Math.cos(a), 0.5 + 0.5 * Math.sin(a));
     ring.push(acc.addVertex({ ...src, nx: -T[0], ny: -T[1], nz: -T[2], u: ru, v: rv }));
   }
   for (let j = 0; j < sides; j++) acc.addTriangle(center, ring[j + 1] as number, ring[j] as number);

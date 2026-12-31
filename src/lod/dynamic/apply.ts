@@ -3,6 +3,7 @@ import { evaluateCurve } from '@/contracts/curve';
 import type { MaterialSlotRange, MeshData } from '@/contracts/mesh';
 import { meshTriangleCount, meshVertexCount } from '@/contracts/mesh';
 import { subsetComponents } from '@/export/lod/meshOps';
+import { Hasher } from '@/graph/engine/hash';
 import { INTERIOR_EXPOSURE, TYPE_INDEX, type DynamicLodModel, type LodEntryPlan } from './analysis';
 import type { DynamicLodConfig, LodGeometryType } from './types';
 import { LOD_GEOMETRY_TYPES } from './types';
@@ -175,6 +176,17 @@ function statsOf(scene: SceneModel, entries: SceneEntry[]): SceneStats {
   return { ...scene.stats, triangles, vertices, groups: [...groups].map(([label, tris]) => ({ label, triangles: tris })) };
 }
 
+/** Last LOD result per source mesh (engine meshes are immutable, so the source object identifies its content). */
+const lodMeshes = new WeakMap<MeshData, { key: string; entry: SceneEntry }>();
+
+/** Content hash of the scale slice one entry reads (plus the output flavour), the only input besides the mesh itself. */
+function entryScaleKey(plan: LodEntryPlan, scales: Float32Array, compact: boolean): string {
+  const h = new Hasher();
+  h.byte(compact ? 1 : 0);
+  h.typed(scales.subarray(plan.nodeStart, plan.nodeStart + plan.nodeCount));
+  return h.hex();
+}
+
 export interface ApplyOptions {
   /** Drop the vertices of removed nodes (export). The viewport keeps the buffers and only filters the indices. */
   compact?: boolean;
@@ -187,12 +199,19 @@ export interface ApplyOptions {
 export function applyDynamicLod(scene: SceneModel, model: DynamicLodModel, config: DynamicLodConfig, value: number, options: ApplyOptions = {}): SceneModel {
   if (value <= 0) return scene;
   const scales = lodNodeScales(model, config, value);
-  const tag = `|dlod${value.toFixed(4)}`;
   const entries = scene.entries.map((e, i): SceneEntry => {
     const plan = model.entries[i];
     if (!plan) return e;
+    // Importance ranks are global, so an edit anywhere can move the scales of an untouched entry: the revision follows
+    // the entry's own scales, and a mesh whose source and scales did not change is reused as the same object.
+    const scaleKey = entryScaleKey(plan, scales, options.compact === true);
+    const memoKey = `${e.rev}|${scaleKey}`;
+    const kept = lodMeshes.get(e.mesh);
+    if (kept && kept.key === memoKey) return kept.entry;
     const mesh = plan.instanced ? instancedMesh(e.mesh, plan, scales) : options.compact ? compactMesh(e.mesh, plan, scales) : fastMesh(e.mesh, plan, scales);
-    return mesh === e.mesh ? e : { ...e, mesh, rev: `${e.rev}${tag}` };
+    const entry = mesh === e.mesh ? e : { ...e, mesh, rev: `${e.rev}|dlod:${scaleKey}` };
+    lodMeshes.set(e.mesh, { key: memoKey, entry });
+    return entry;
   });
   return { ...scene, entries, stats: statsOf(scene, entries) };
 }

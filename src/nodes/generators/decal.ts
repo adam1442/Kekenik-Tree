@@ -10,7 +10,7 @@ import { instanceKey } from '@/instances/keys';
 import { createSeasonSampler } from '@/seasons';
 import { lodRadialFactor, readGeneratorLod } from './dynamicLodParams';
 import { collectPlacements, curveFactor, emptyFoliage, foliageOutput, isActive, itemVertexColor, parentOf, pickLeafType, readVertexColorOptions, varied } from './foliageCommon';
-import { knotFrame } from './knot';
+import { attachFrameAt, attachProbeOf } from './attachSkin';
 import { addShapeAnchors, emitPiece, heightChainOf, heightSampler, MAX_DECALS, pickedShape, SlotBuckets, surfaceTint, windAtY, windProfile } from './surfaceDetail';
 
 const TAU = Math.PI * 2;
@@ -39,6 +39,7 @@ export function evaluateDecal(ctx: NodeContext, inputs: NodeInputs, p: NodeParam
   const randomRot = clamp(getNumber(p, 'decalRandomRotation', 1), 0, 1);
   const sizeParent = Math.max(0, getNumber(p, 'decalSizeParent', 0)) / 100;
   const tint = surfaceTint(p);
+  const probe = attachProbeOf(inputs, parent);
   const vertexColor = readVertexColorOptions(p);
 
   const acc = new MeshAccumulator();
@@ -58,7 +59,7 @@ export function evaluateDecal(ctx: NodeContext, inputs: NodeInputs, p: NodeParam
     const type = pickLeafType(rng.fork('type'), p, parentMaterial, seasons.value(rng, pl.sample.u));
     const materialId = type.materialId || parentMaterial;
     const r = rng.fork('shape');
-    const frame = knotFrame(parent, pl.branch, pl);
+    const frame = attachFrameAt(parent, pl.branch, pl);
     const length = Math.max(1e-3, varied(r, p, 'decalSize', 0.25) * curveFactor(p, 'decalSize', pl.sample.u) + sizeParent * frame.radius);
     const width = Math.max(1e-3, length * Math.max(0.05, varied(r, p, 'decalAspect', 1)));
     const rotation = deg2rad(varied(r, p, 'decalRotation', 0)) + randomRot * TAU * r.next();
@@ -69,7 +70,7 @@ export function evaluateDecal(ctx: NodeContext, inputs: NodeInputs, p: NodeParam
       chains.set(materialId, chain);
     }
     const shape = pickedShape(type, clamp(ctx.lod + Math.round(getNumber(p, 'decalLodOffset', 0)), 0, 3), width, length, cells, cells);
-    const mesh = buildDecalMesh({ frame, width, length, rotation, offset, height, ...(chain ? { heightAt: heightSampler(chain, cells) } : {}), cells, fade, ...(shape ? { shape } : {}) });
+    const mesh = buildDecalMesh({ frame, width, length, rotation, offset, height, ...(chain ? { heightAt: heightSampler(chain, cells) } : {}), cells, fade, probe, ...(shape ? { shape } : {}) });
 
     // The decal is part of the parent's skin: wind of the parent along the patch (interpolated like the parent's rings).
     const half = (Math.abs(Math.cos(rotation)) * length + Math.abs(Math.sin(rotation)) * width) * 0.5 + Math.abs(offset);

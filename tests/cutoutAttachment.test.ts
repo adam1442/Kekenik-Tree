@@ -35,7 +35,7 @@ type P2 = [number, number];
 function cutout(id: string, over: Partial<CutoutMesh> = {}, anchors: { uv: P2; handle: P2 }[] = []): CutoutMesh {
   const c = createDefaultCutoutMesh(id, id, 'leaf');
   c.outline = [[0.5, 0], [1, 0.4], [0.5, 1], [0, 0.4]];
-  c.interiorPoints = anchors.map((a) => a.uv);
+  c.userPoints = anchors.map((a) => a.uv);
   c.straightenAxis = [[0.5, 0], [0.5, 1]];
   c.anchors = anchors.map((a, i) => ({ id: `${id}_a${i}`, uv: a.uv, handleUv: a.handle }));
   Object.assign(c, over);
@@ -265,10 +265,11 @@ describe('anchor based child attachment', () => {
     const O = col(T, 0, 3);
     const frames = attachmentFramesOf(set, 0);
     expect(frames).toHaveLength(3);
-    // height realised by the leaf = skeleton length; width 0.3 (variance off)
+    // height realised by the leaf = skeleton length (the outline box, K10 Normalised mode); the outline covers the whole
+    // texture square (aspect 1) and Width is at its default, so the width equals the height
     const sk = parent.skeleton;
     const H = Math.hypot(sk.position[3]! - sk.position[0]!, sk.position[4]! - sk.position[1]!, sk.position[5]! - sk.position[2]!);
-    const W = 0.3 * (H / 0.5);
+    const W = H;
     const expected = cluster.anchors.map((a) => {
       const dx = (a.handleUv[0] - a.uv[0]) * W;
       const dy = (a.handleUv[1] - a.uv[1]) * H;

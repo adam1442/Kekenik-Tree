@@ -10,16 +10,15 @@ import {
   SECTION_CORE,
   SECTION_INNER,
   SECTION_OUTER,
-  type KnotFrame,
   type ParentUv,
 } from '@/generators/knot';
 import { choosePatches, MATERIAL_INHERITED, UV_TILES_ATTR, UV_TWIST_ATTR, UV_UOFFSET_ATTR, UV_V_ATTR, type PatchRow } from '@/generators/uv';
-import { sagScale } from '@/generators/weld';
 import { MeshAccumulator, newVertex, type VertexAttrs } from '@/geometry/meshAccumulator';
 import { createSeasonSampler } from '@/seasons';
 import { resolveMaterialRef } from '@/materials/materialSource';
 import { barkRingColor } from './common';
 import { emptyFoliage, foliageOutput, isActive, collectPlacements, parentOf, parentWind, type Placement } from './foliageCommon';
+import { attachFrameAt, attachProbeOf } from './attachSkin';
 import { readKnotConfig, rectOrNull, sampleKnotShape, type KnotConfig } from './knotConfig';
 import { libraryUvAreas } from './uvConfig';
 import type { UvRect } from '@/generators/uv';
@@ -46,31 +45,6 @@ export class IndexBucket {
   }
 }
 
-/** Surface frame of the parent at a placement: axis point, ring frame, radius (sag corrected) and taper. */
-export function knotFrame(parent: Skeleton, branch: Branch, pl: Placement): KnotFrame {
-  const s = pl.sample;
-  const last = branch.start + branch.count - 1;
-  const point = Math.min(last, Math.max(branch.start, s.parentPoint));
-  const i0 = Math.max(branch.start, point - 1);
-  const i1 = Math.min(last, point + 1);
-  const dist = Math.hypot(
-    (parent.position[i1 * 3] as number) - (parent.position[i0 * 3] as number),
-    (parent.position[i1 * 3 + 1] as number) - (parent.position[i0 * 3 + 1] as number),
-    (parent.position[i1 * 3 + 2] as number) - (parent.position[i0 * 3 + 2] as number),
-  );
-  const slope = dist > 1e-9 ? ((parent.radius[i1] as number) - (parent.radius[i0] as number)) / dist : 0;
-  const sides = parent.attributes.get('radialSides')?.[point] ?? 0;
-  return {
-    axisPoint: [s.position[0], s.position[1], s.position[2]],
-    tangent: [s.tangent[0], s.tangent[1], s.tangent[2]],
-    normal: [s.normal[0], s.normal[1], s.normal[2]],
-    binormal: [s.binormal[0], s.binormal[1], s.binormal[2]],
-    radius: Math.max(1e-4, s.radius * sagScale(sides)),
-    slope,
-    azimuth: pl.placement.azimuthRad,
-  };
-}
-
 /**
  * UV mapping of the parent tube at a placement, read from the attributes the tube mesher stored on the skeleton (tiles around,
  * U offset, twist, V per point). Without them (a parent that was not meshed) the parent is assumed to tile once around and
@@ -83,13 +57,13 @@ export function parentUvAtPlacement(parent: Skeleton, branch: Branch, pl: Placem
   const attr = (id: string): Float32Array | undefined => parent.attributes.get(id);
   const tilesAttr = attr(UV_TILES_ATTR);
   const vAttr = attr(UV_V_ATTR);
-  const tiles = tilesAttr && (tilesAttr[point] as number) > 0 ? (tilesAttr[point] as number) : 1;
+  const tilesAt = (k: number): number => (tilesAttr && (tilesAttr[k] as number) > 0 ? (tilesAttr[k] as number) : 1);
   const uOffset = attr(UV_UOFFSET_ATTR)?.[point] ?? 0;
   const twist = attr(UV_TWIST_ATTR)?.[point] ?? 0;
   let hasV = false;
   if (vAttr) for (let k = branch.start; k <= last && !hasV; k++) hasV = (vAttr[k] as number) !== 0;
   const along = s.u * branch.length;
-  if (!vAttr || !hasV || branch.count < 2) return { tiles, uOffset, twist, v0: along, vSlope: 1 };
+  if (!vAttr || !hasV || branch.count < 2) return { tiles: tilesAt(point), uOffset, twist, v0: along, vSlope: 1 };
   // Segment of the branch around the sample (t = normalised arc length per point).
   let k = branch.start;
   while (k < last - 1 && (parent.t[k + 1] as number) < s.u) k++;
@@ -99,6 +73,8 @@ export function parentUvAtPlacement(parent: Skeleton, branch: Branch, pl: Placem
   const v1 = vAttr[k + 1] as number;
   const span = Math.max(1e-9, (t1 - t0) * branch.length);
   const f = t1 - t0 > 1e-9 ? Math.min(1, Math.max(0, (s.u - t0) / (t1 - t0))) : 0;
+  // The tile count follows the ring tiles of a taper-compensated parent: interpolate it like V.
+  const tiles = tilesAt(k) + (tilesAt(k + 1) - tilesAt(k)) * f;
   return { tiles, uOffset, twist, v0: v0 + (v1 - v0) * f, vSlope: (v1 - v0) / span };
 }
 
@@ -132,6 +108,7 @@ export function evaluateKnot(ctx: NodeContext, inputs: NodeInputs, p: NodeParams
   const areas = libraryUvAreas();
   const seasons = createSeasonSampler(p);
   const segments = knotSegments(cfg.segments, ctx.lod);
+  const probe = attachProbeOf(inputs, parent);
   const noise = createSimplex(new Rng(ctx.seed).fork(`knot-noise:${cfg.noiseSeed}`).seed);
   const branchOf = new Map<number, Branch>();
   for (const b of parent.branches) branchOf.set(b.id, b);
@@ -162,7 +139,7 @@ export function evaluateKnot(ctx: NodeContext, inputs: NodeInputs, p: NodeParams
     const core = chooseMaterial(cfg.coreRows, rng.fork('core-material'), parentMaterial, areas, transition);
     const shape = sampleKnotShape(cfg, rng.fork('shape'), inner.rect, core.rect);
     const nr = rng.fork('noise');
-    const frame = knotFrame(parent, branch, pl);
+    const frame = attachFrameAt(parent, branch, pl);
     const mesh = buildKnotMesh({
       frame,
       shape,
@@ -170,6 +147,7 @@ export function evaluateKnot(ctx: NodeContext, inputs: NodeInputs, p: NodeParams
       parentUv: parentUvAtPlacement(parent, branch, pl),
       noise,
       noiseOffset: [nr.range(-50, 50), nr.range(-50, 50)],
+      probe,
     });
 
     const wind = parentWind(parent, pl.sample.parentPoint, made * 13 + 3, pl.sample.position);
